@@ -22,6 +22,13 @@ import androidx.wear.watchface.complications.data.TimeFormatComplicationText
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
+import androidx.wear.watchface.complications.datasource.SuspendingTimelineComplicationDataSourceService
+import androidx.wear.watchface.complications.datasource.ComplicationDataTimeline
+import androidx.wear.watchface.complications.datasource.TimelineEntry
+import androidx.wear.watchface.complications.datasource.TimeInterval
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.ZonedDateTime
 import kotlin.math.PI
 import kotlin.math.abs
@@ -38,6 +45,8 @@ object FaceSources {
     fun refresh(ctx: Context) = runCatching {
         ComplicationDataSourceUpdateRequester.create(ctx, ComponentName(ctx, HubSource::class.java)).requestUpdateAll()
         ComplicationDataSourceUpdateRequester.create(ctx, ComponentName(ctx, RingSource::class.java)).requestUpdateAll()
+        ComplicationDataSourceUpdateRequester.create(ctx, ComponentName(ctx, OrbitHubSource::class.java)).requestUpdateAll()
+        ComplicationDataSourceUpdateRequester.create(ctx, ComponentName(ctx, OrbitRingSource::class.java)).requestUpdateAll()
     }
     private val CHARS = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:·-+.° ").toSet()
     fun clean(s: String, max: Int = 11): String {   // only what the face's 3×5 micro type can draw
@@ -87,7 +96,7 @@ class RingSource : SuspendingComplicationDataSourceService() {
 }
 
 // the ring image: same grid as the face (rings every 7.6 from 48, dots 7.6 apart), drawn at 450 px
-private object Ring {
+object Ring {
     // drawn at the face's full 450 px so the micro type stays crisp
     private const val S = 450; private const val K = S / 480f; private const val C = 240f; private const val TAU = (2 * PI).toFloat()
     private fun cmDist(a: Float, b: Float): Float { val d = abs(a - b) % 720; return min(d, 720 - d) }
@@ -104,7 +113,12 @@ private object Ring {
         out
     }
 
-    fun icon(z: ZonedDateTime, preview: Boolean = false): Icon {
+    // INSTRUMENT: events on the rings between 196 and 218, crescent at 207.6. ORBIT: between 204 and 218, crescent at 211.4, and the
+    // screen's own dots around it hidden (a notch) so the crescent stands alone.
+    class Style(val inner: Float, val cres: Float, val notch: Boolean)
+    val INSTRUMENT = Style(196f, 207.6f, false); val ORBIT = Style(204f, 211.4f, true)
+
+    fun icon(z: ZonedDateTime, preview: Boolean = false, style: Style = INSTRUMENT): Icon {
         val bmp = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888); val c = Canvas(bmp); c.scale(K, K)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F3EF.toInt() }
         val now = z.hour * 60 + z.minute + z.second / 60f
@@ -113,7 +127,12 @@ private object Ring {
             FaceData.events.map { Triple((it.start - midnight) / 60000f, (it.end - midnight) / 60000f, it.title) })
             .filter { it.second > now && it.first < now + 720 }.sortedBy { it.first }
         val next = evs.firstOrNull()
+        val bed = runCatching { val (h, m) = FaceData.bedBy.split(":").map { it.toInt() }; h * 60 + m }.getOrNull() ?: if (preview) 23 * 60 + 40 else null
+        val bedCm = bed?.let { var b = it.toFloat(); if (b < now) b += 1440; if (b - now < 720) b % 720 else null }
         for (p in pts) {
+            if (p.r <= style.inner) continue
+            if (style.notch && bedCm != null && cmDist(p.cm, bedCm) < 6) {   // hide the screen's dot here: a black disc over it
+                paint.color = 0xFF000000.toInt(); paint.alpha = 255; c.drawCircle(p.x, p.y, 1.6f, paint); paint.color = 0xFFF4F3EF.toInt(); continue }
             var ev = 0f; var evA = 0f
             for (v in evs) {
                 if (!inArc(p.cm, v.first % 720, v.second % 720)) continue
@@ -126,11 +145,47 @@ private object Ring {
             paint.alpha = (a * 255).roundToInt(); c.drawCircle(p.x, p.y, r, paint)
         }
         // bed-by: a crescent on the ring at its clock position, when it is within 12 hours
-        val bed = runCatching { val (h, m) = FaceData.bedBy.split(":").map { it.toInt() }; h * 60 + m }.getOrNull() ?: if (preview) 23 * 60 + 40 else null
-        if (bed != null) { var b = bed.toFloat(); if (b < now) b += 1440
-            if (b - now < 720) { val ang = (b % 720) / 720 * TAU - (PI / 2).toFloat(); val x = C + 207.6f * cos(ang); val y = C + 207.6f * sin(ang)
+        if (bedCm != null) { run { val ang = bedCm / 720 * TAU - (PI / 2).toFloat(); val x = C + style.cres * cos(ang); val y = C + style.cres * sin(ang)
                 val cres = Path().apply { addCircle(x, y, 4f, Path.Direction.CW) }; cres.op(Path().apply { addCircle(x + 2, y - 1.5f, 3.5f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
                 paint.alpha = (.85f * 255).roundToInt(); c.drawPath(cres, paint) } }
         return Icon.createWithBitmap(bmp)   // a plain bitmap: the system can't pass on compressed image bytes
     }
+}
+
+// ---- CORE · ORBIT (wear-face-orbit/): the hub shows the current or next event and, under it, when it starts or ends; the ring is the
+// same event ring in ORBIT's band with the bed-by notch.
+class OrbitRingSource : SuspendingComplicationDataSourceService() {
+    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
+        if (request.complicationType != ComplicationType.SMALL_IMAGE) return null
+        FaceData.load(this)
+        return SmallImageComplicationData.Builder(SmallImage.Builder(Ring.icon(ZonedDateTime.now(), style = Ring.ORBIT), SmallImageType.PHOTO).build(), PlainComplicationText.Builder("Events and bed-by").build()).build()
+    }
+    override fun getPreviewData(type: ComplicationType): ComplicationData? =
+        if (type != ComplicationType.SMALL_IMAGE) null
+        else SmallImageComplicationData.Builder(SmallImage.Builder(Ring.icon(ZonedDateTime.now(), preview = true, style = Ring.ORBIT), SmallImageType.PHOTO).build(), PlainComplicationText.Builder("Events and bed-by").build()).build()
+}
+
+// The hub changes exactly when an event starts or ends, so it is sent as a timeline: one entry per change over the next day.
+class OrbitHubSource : SuspendingTimelineComplicationDataSourceService() {
+    private fun plain(s: String): ComplicationText = PlainComplicationText.Builder(s).build()
+    private val hm = DateTimeFormatter.ofPattern("HH:mm")
+    private fun at(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(hm)
+    private fun data(now: Long): ComplicationData {
+        val n = FaceSources.next(now)
+        val (big, small) = if (n == null) "CLEAR" to "NO MORE EVENTS"
+            else FaceSources.clean(n.title) to (if (n.start <= now) "ENDS ${at(n.end)}" else "AT ${at(n.start)}")
+        return ShortTextComplicationData.Builder(plain(big), plain("Next event")).setTitle(plain(small)).build()
+    }
+    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline? {
+        if (request.complicationType != ComplicationType.SHORT_TEXT) return null
+        FaceData.load(this)
+        val now = System.currentTimeMillis(); val horizon = now + 24 * 3600_000L
+        val marks = (FaceData.events.flatMap { listOf(it.start, it.end) } + FaceData.events.map { it.start - 12 * 3600_000L })   // also when an event comes within 12 h
+            .filter { it in (now + 1)..horizon }.distinct().sorted()
+        val entries = marks.mapIndexed { i, t -> TimelineEntry(TimeInterval(Instant.ofEpochMilli(t), Instant.ofEpochMilli(marks.getOrNull(i + 1) ?: horizon)), data(t)) }
+        return ComplicationDataTimeline(data(now), entries)
+    }
+    override fun getPreviewData(type: ComplicationType): ComplicationData? =
+        if (type != ComplicationType.SHORT_TEXT) null
+        else ShortTextComplicationData.Builder(plain("ROCKETRY"), plain("Next event")).setTitle(plain("AT 14:30")).build()
 }

@@ -31,6 +31,17 @@
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SMALL_IMAGE" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300" />
         </service>
+        <!-- CORE · ORBIT's live parts (the face itself is wear-face-orbit/) -->
+        <service android:name=".OrbitHubSource" android:label="Orbit · next event" android:icon="@drawable/ic_dash_foreground" android:exported="true" android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300" />
+        </service>
+        <service android:name=".OrbitRingSource" android:label="Orbit · events" android:icon="@drawable/ic_dash_foreground" android:exported="true" android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SMALL_IMAGE" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300" />
+        </service>
         <receiver android:name=".HubTap" android:exported="false" />
         <!-- tiles: swipe sideways from the watch face -->
         <service android:name=".TodayTile" android:label="Gym today" android:exported="true" android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
