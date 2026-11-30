@@ -203,11 +203,11 @@ export function addMore(X) {
   /* ================= GYM extras ================= */
   const entries = () => gymApi().entries;
   def("gym", "again same", "again", "log the same set as your last one, for today", async () => {
-    const e = [...entries()].sort((x, y) => y.id - x.id)[0]; if (!e) U("no sets logged yet."); const g = gymApi(); g.add({ date: ymd(new Date()), day: e.day, exercise: e.exercise, weight: e.weight, reps: e.reps, sets: e.sets }); undos.push({ label: "repeated set", fn: () => { const x = [...entries()].sort((p, q) => q.id - p.id)[0]; if (x) g.remove(x.id); } });
+    U("sets are logged on the phone or watch now; the web only shows them."); const e = [...entries()].sort((x, y) => y.id - x.id)[0]; if (!e) U("no sets logged yet."); const g = gymApi(); g.add({ date: ymd(new Date()), day: e.day, exercise: e.exercise, weight: e.weight, reps: e.reps, sets: e.sets }); undos.push({ label: "repeated set", fn: () => { const x = [...entries()].sort((p, q) => q.id - p.id)[0]; if (x) g.remove(x.id); } });
     await print(`✓ ${e.exercise} ${e.weight} lb × ${e.reps}${e.sets > 1 ? " × " + e.sets : ""} logged for today`);
   });
   def("gym", "fixset", "fixset <weight> <reps> [sets]", "correct the last set you logged (replaces it)", async a => {
-    const n = nums(a); if (n.length < 2) U("usage: fixset 140 8 3"); const e = [...entries()].sort((x, y) => y.id - x.id)[0]; if (!e) U("no sets logged yet."); const g = gymApi();
+    U("sets are logged on the phone or watch now; the web only shows them."); const n = nums(a); if (n.length < 2) U("usage: fixset 140 8 3"); const e = [...entries()].sort((x, y) => y.id - x.id)[0]; if (!e) U("no sets logged yet."); const g = gymApi();
     await ask(`change ${e.exercise} ${e.weight} lb × ${e.reps}${e.sets > 1 ? " × " + e.sets : ""} to ${n[0]} lb × ${n[1]}${(n[2] || e.sets) > 1 ? " × " + (n[2] || e.sets) : ""}? (y/n)`, async () => { g.remove(e.id); g.add({ date: e.date, day: e.day, exercise: e.exercise, weight: n[0], reps: n[1], sets: n[2] || e.sets }); undos.push({ label: "fixset", fn: () => { const x = [...entries()].sort((p, q) => q.id - p.id)[0]; if (x) g.remove(x.id); g.add(e); } }); await print("✓ set corrected"); });
   });
   def("gym", "neglected missing", "neglected [days]", "exercises you have not done in a while (default 14 days)", async a => {

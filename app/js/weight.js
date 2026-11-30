@@ -1,49 +1,53 @@
-// Body weight log: one number per day, kept in this browser. Entry lives on the Gym log page; the Health page only displays the trend. The latest value feeds the strength journey.
-import { esc, ymd, addDays } from "./util.js";
-const KEY = "weightlog.v1";
-export const loadWeights = () => { try { const a = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(a) ? a.filter(e => e && e.date && isFinite(e.kg)).sort((x, y) => x.date.localeCompare(y.date)) : []; } catch { return []; } };
-const save = a => { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch {} dispatchEvent(new Event("weight:change")); };
-export const latestWeight = () => { const a = loadWeights(); return a.length ? a[a.length - 1].kg : null; };
-export function setWeight(date, kg) { const a = loadWeights().filter(e => e.date !== date); a.push({ date, kg }); save(a); }
-export function delWeight(date) { save(loadWeights().filter(e => e.date !== date)); }
+// Body weight and body fat, display only. They are logged on the phone (body-log.json in the data repo); this reads them through the
+// same GitHub connection as the gym log and shows the trend maths from bodylog.js. The web never writes the file.
+import { ymd, addDays } from "./util.js";
+import { readBodyLog, summary, daily, parseLog } from "./bodylog.js";
+
+const KEY = "bodylog.web";   // the last copy read, so the page has something to show before GitHub answers
+let log = (() => { try { const j = JSON.parse(localStorage.getItem(KEY) || "null"); return j ? parseLog(JSON.stringify(j)) : { entries: [], deleted: [] }; } catch { return { entries: [], deleted: [] }; } })();
+const live = () => { const gone = new Set(log.deleted); return log.entries.filter(e => !gone.has(e.id)); };
+
+export async function refreshBody() {
+  try { const r = await readBodyLog(); if (!r) return; log = r; try { localStorage.setItem(KEY, JSON.stringify(r)); } catch {} dispatchEvent(new Event("weight:change")); } catch {}
+}
+// one weight per day, in kg (the day's average of the readings): [{date, kg}] oldest first
+export const loadWeights = () => daily(live(), "weightKg").map(p => ({ date: p.date, kg: p.v }));
+// the number the rest of the page uses: the weight trend, not the last reading
+export const latestWeight = () => summary(live()).weightKg?.trend ?? null;
+
+const f1 = v => v.toFixed(1), sg = (v, u) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + u;
+function rateText(r, unit) {
+  if (!r || r.state === "building") return `<span class="basis">building</span>`;
+  if (r.state === "steady") return `<span class="basis">steady</span>`;
+  return `<span class="basis">${r.state === "up" ? "▲" : "▼"} ${Math.abs(r.perWeek).toFixed(2)} ${unit} / week</span>`;
+}
+function chart(s, label, today, color, dp) {
+  const from = addDays(today, -90), pts = s.series.filter(p => p.date >= from);
+  if (pts.length < 2) return "";
+  const W = 600, H = 150, L = 40, R = 10, top = 10, bot = 22, tm = d => new Date(d + "T12:00").getTime(), t0 = tm(pts[0].date), t1 = tm(pts.at(-1).date) || t0 + 1;
+  const vs = pts.flatMap(p => [p.v, p.trend]), lo = Math.floor(Math.min(...vs) - 0.5), hi = Math.ceil(Math.max(...vs) + 0.5);
+  const x = p => L + ((tm(p.date) - t0) / Math.max(1, t1 - t0)) * (W - L - R), y = v => top + (1 - (v - lo) / (hi - lo)) * (H - top - bot);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="jr-svg" role="img" aria-label="${label} over 90 days">`;
+  for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3; svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid-minor)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--tx2)">${v.toFixed(dp)}</text>`; }
+  svg += `<text x="${L}" y="${H - 5}" font-size="10.5" fill="var(--tx3)">${pts[0].date.slice(5)}</text><text x="${W - R}" y="${H - 5}" text-anchor="end" font-size="10.5" fill="var(--tx3)">${pts.at(-1).date.slice(5)}</text>`;
+  svg += pts.map(p => `<circle cx="${x(p).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="2" fill="${color}" opacity=".45"><title>${p.date}: ${p.v.toFixed(dp)}</title></circle>`).join("");
+  svg += `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p).toFixed(1)},${y(p.trend).toFixed(1)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="2"/></svg>`;
+  return `<div class="jr-chart">${svg}</div>`;
+}
 
 export function weightHTML(today) {
-  const a = loadWeights(), last = a[a.length - 1];
-  if (!a.length) return `<div class="basis">No weigh-ins yet. Log your weight on the Gym log page and the trend builds here.</div>`;
-  const at = d => { const p = a.filter(e => e.date <= d); return p.length ? p[p.length - 1] : null; };
-  const chg = n => { const o = at(addDays(today, -n)); return last && o && o.date !== last.date ? last.kg - o.kg : null; };
-  const sg = v => (v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + " kg");
-  let svg = "";
-  const pts = a.filter(e => e.date >= addDays(today, -120));
-  if (pts.length >= 2) {
-    const W = 600, H = 150, L = 40, R = 10, top = 10, bot = 22, t0 = new Date(pts[0].date + "T12:00").getTime(), t1 = new Date(pts[pts.length - 1].date + "T12:00").getTime() || t0 + 1;
-    const vs = pts.map(e => e.kg), lo = Math.floor(Math.min(...vs) - 0.5), hi = Math.ceil(Math.max(...vs) + 0.5);
-    const x = e => L + ((new Date(e.date + "T12:00").getTime() - t0) / Math.max(1, t1 - t0)) * (W - L - R), y = v => top + (1 - (v - lo) / (hi - lo)) * (H - top - bot);
-    svg = `<svg viewBox="0 0 ${W} ${H}" class="jr-svg" role="img" aria-label="Body weight over time">`;
-    for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3; svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid-minor)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--tx2)">${v.toFixed(1)}</text>`; }
-    svg += `<text x="${L}" y="${H - 5}" font-size="10.5" fill="var(--tx3)">${pts[0].date.slice(5)}</text><text x="${W - R}" y="${H - 5}" text-anchor="end" font-size="10.5" fill="var(--tx3)">${pts[pts.length - 1].date.slice(5)}</text>`;
-    svg += `<path d="${pts.map((e, i) => `${i ? "L" : "M"}${x(e).toFixed(1)},${y(e.kg).toFixed(1)}`).join(" ")}" fill="none" stroke="#ffc060" stroke-width="1.5"/>`;
-    svg += pts.map(e => `<circle cx="${x(e).toFixed(1)}" cy="${y(e.kg).toFixed(1)}" r="2.4" fill="#ffc060"><title>${e.date}: ${e.kg} kg</title></circle>`).join("") + "</svg>";
+  const S = summary(live(), today), w = S.weightKg, f = S.bodyFat;
+  if (!w && !f) return `<div class="basis">No body readings yet. Log your weight and body fat on the phone and the trend shows up here.</div>`;
+  const stat = (l, v, sub) => `<div><div class="basis">${l}</div><div class="num jr-big">${v}</div><div>${sub}</div></div>`;
+  const stats = [];
+  if (w) stats.push(stat("Weight trend", `${f1(w.trend)}<small> kg</small>`, rateText(w.rate, "kg")));
+  if (f) stats.push(stat("Body fat trend", `${f1(f.trend)}<small> %</small>`, rateText(f.rate, "pts")));
+  let html = (w ? chart(w, "Weight trend", today, "#ffc060", 1) : "") + (f ? chart(f, "Body fat trend", today, "#9db6ff", 1) : "");
+  html += `<div class="jr-stats wl-stats" style="grid-template-columns:repeat(${stats.length},1fr)">${stats.join("")}</div>`;
+  if (S.comp) {
+    const c = S.comp, d = v => (v == null ? "" : ` <span class="basis">${sg(v, " kg")} in 28 days</span>`);
+    html += `<div class="jr-stats wl-stats" style="grid-template-columns:repeat(2,1fr)">${stat("Lean mass", `${f1(c.lean)}<small> kg</small>`, d(c.dLean))}${stat("Fat mass", `${f1(c.fat)}<small> kg</small>`, d(c.dFat))}</div>`;
   }
-  const stat = (l, v, sub = "") => `<div><div class="basis">${l}</div><div class="num jr-big">${v}</div>${sub ? `<div class="basis">${sub}</div>` : ""}</div>`;
-  const stats = [stat("Latest", `${last.kg.toFixed(1)}<small> kg</small>`, last.date)];
-  if (chg(7) != null) stats.push(stat("7 days", sg(chg(7))));
-  if (chg(30) != null) stats.push(stat("30 days", sg(chg(30))));
-  return `${svg ? `<div class="jr-chart">${svg}</div>` : ""}<div class="jr-stats wl-stats" style="${svg ? "" : "border-top:0;padding-top:0;margin-top:0;"}grid-template-columns:repeat(${stats.length},1fr)">${stats.join("")}</div>${svg ? "" : `<div class="basis" style="margin-top:var(--s3)">Log a second weigh-in on the Gym log page and the line appears.</div>`}`;
-}
-
-// the entry form for the Gym log page: log a weigh-in, see and delete the recent ones
-export function weightEntryHTML(today) {
-  const a = loadWeights(), last = a[a.length - 1];
-  const rows = [...a].reverse().slice(0, 6).map(e => `<div class="wl-row"><span>${e.date}</span><b class="num">${e.kg.toFixed(1)} kg</b><button type="button" class="gl-del" data-d="${esc(e.date)}" aria-label="Delete">×</button></div>`).join("");
-  return `<div class="lbl">Log body weight</div>
-    <div class="wl-add"><input id="wlKg" type="number" inputmode="decimal" step="0.1" min="30" max="250" placeholder="kg" value="${last ? last.kg : ""}" aria-label="Body weight in kilograms"><input id="wlDate" type="date" value="${today}" max="${today}" aria-label="Date"><button type="button" id="wlSave" class="gl-save">Log</button></div>
-    <div class="basis">Same time of day and conditions, such as first thing after the toilet and before eating, makes the trend cleaner. Logging a date again replaces it.</div>
-    ${rows ? `<div class="wl-list">${rows}</div>` : ""}`;
-}
-export function wireWeight(root, today) {
-  const go = () => { const kg = parseFloat(root.querySelector("#wlKg").value), d = root.querySelector("#wlDate").value || today; if (isFinite(kg) && kg >= 30 && kg <= 250) setWeight(d, Math.round(kg * 10) / 10); };
-  root.querySelector("#wlSave").onclick = go;
-  root.querySelector("#wlKg").onkeydown = e => { if (e.key === "Enter") go(); };
-  root.querySelectorAll(".wl-row .gl-del").forEach(b => (b.onclick = () => { delWeight(b.dataset.d); }));
+  const lw = w?.last;
+  return html + `<div class="basis">The big numbers are the trend; the dots are single readings${lw ? `, the last was ${f1(lw.v)} kg on ${lw.date}` : ""}. Logged on the phone.</div>`;
 }

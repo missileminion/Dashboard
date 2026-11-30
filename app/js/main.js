@@ -19,7 +19,7 @@ import { initTerminal } from "./terminal.js";
 import { initHome } from "./home.js";
 import { initNotes } from "./notes.js";
 import { VERSION } from "./version.js";
-import { weightHTML, weightEntryHTML, wireWeight, latestWeight } from "./weight.js";
+import { weightHTML, refreshBody, latestWeight } from "./weight.js";
 import { initSky } from "./sky.js";
 import { initWeather } from "./weather.js";
 import { demoDays, demoSleepHr, demoRunHr, demoGymHr } from "./demo.js";
@@ -197,8 +197,7 @@ function renderRuns() {
 }
 let gymLogApi = null, gymToken = 0;
 addEventListener("wx:ready", () => { if (days.length) render(); });   // the weather arrived: the Status report can use it
-const renderWeightEntry = () => { $("glogWeight").innerHTML = weightEntryHTML(today); wireWeight($("glogWeight"), today); };
-addEventListener("weight:change", () => { renderWeightEntry(); renderGym(); });
+addEventListener("weight:change", () => renderGym());
 addEventListener("gymlog:change", () => {   // logged sets also make that day a gym day; refresh everything that depends on it
   const es = gymLogApi?.entries || []; A.gymLog.days = new Set(es.map(e => e.date)); A.gymLog.sets = {}; es.forEach(e => (A.gymLog.sets[e.date] = (A.gymLog.sets[e.date] || 0) + (e.sets || 1))); if (days.length) render();
 });
@@ -438,7 +437,7 @@ const last2 = k => { for (let i = 0; i < 4; i++) { const v = byDate[addDays(toda
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (cur === "home") { if (prevTab) setTab(prevTab); else document.getElementById("tmIn")?.focus(); } else { prevTab = cur; setTab("home"); } }
   });
   { const v = document.createElement("div"); v.id = "ver"; v.textContent = VERSION; document.body.appendChild(v); }   // the version, top right, updated by the commit hook
-  renderWeightEntry();
+  refreshBody(); addEventListener("focus", refreshBody);
   initSky({ demo: DEMO });
   initWeather($("weatherRoot"));
 }

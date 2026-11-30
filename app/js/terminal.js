@@ -6,7 +6,7 @@
 // The core commands live here; about 130 more (gym stats, health numbers, calendar, tasks, conversions, fitness and math tools) are in library.js.
 import { looksLikeCalPaste, parseCalPaste, previewLines, errorLines, commitItems } from "./calpaste.js";
 import { esc, addDays, ymd } from "./util.js";
-import { loadWeights, setWeight, delWeight } from "./weight.js";
+import { loadWeights } from "./weight.js";
 import { makeCalc } from "./calc.js";
 import { buildLibrary, rankExercises, dist, GROUPS } from "./library.js";
 import { interpret, findCommands, words2math } from "./intent.js";
@@ -21,7 +21,7 @@ const TABS = { home: "home", start: "home", newtab: "home", health: "health", h:
 const CORE = [
   ["log", "add", "add gym thu 5pm", "add a calendar event (add lunch tomorrow 12:30 for 45m)", ["ev", "event"]],
   ["log", "done", "done rocketry", "mark a calendar event complete", ["d"]],
-  ["log", "rm", "delete set | weight | <event title words>", "delete the last set, today's weight or a calendar event (asks first)", ["delete", "del", "remove"]], ["log", "undo", "undo", "take back the last change"], ["sys", "end", "end", "stop whatever is looping: a question being asked, a countdown or stopwatch", ["cancel"]], ["sys", "errors", "errors", "open the error log in the developer panel (copy all, then paste it to Claude)", ["err", "error", "errorlog", "errlog"]], ["sys", "rerun", "rerun [n]", "run your previous command again (rerun 2 for the one before)", ["!!"]],
+  ["log", "rm", "delete <event title words>", "delete a calendar event (asks first)", ["delete", "del", "remove"]], ["log", "undo", "undo", "take back the last change"], ["sys", "end", "end", "stop whatever is looping: a question being asked, a countdown or stopwatch", ["cancel"]], ["sys", "errors", "errors", "open the error log in the developer panel (copy all, then paste it to Claude)", ["err", "error", "errorlog", "errlog"]], ["sys", "rerun", "rerun [n]", "run your previous command again (rerun 2 for the one before)", ["!!"]],
   ["log", "today", "today", "your day: the plan and the events"], ["log", "next", "next", "your next calendar event"], ["log", "status", "status", "last night, recovery and the plan"], ["log", "go", "go gym", "jump to a tab: health, prod, gym, cal"],
   ["timer", "timer", "timer 25", "start a focus session of that many minutes"], ["timer", "start", "start study now", "start a focus session (a label is optional)"], ["timer", "stop", "stop", "stop the focus timer"], ["timer", "pause", "pause", "pause the focus timer"], ["timer", "resume", "resume", "resume the focus timer"],
   ["math", "plot", "plot sin(x), cos(x) from -2pi to 2pi", "graph up to four functions, hover for exact values"], ["math", "roots", "roots x^2-2", "where a function crosses zero"], ["math", "deriv", "deriv x^3 at 2", "the slope of a function at a point"], ["math", "integral", "integral sin(x) from 0 to pi", "the area under a function"],
@@ -248,8 +248,7 @@ export function initTerminal(root, { demo = false, api = {} } = {}) {
       if (!args.trim()) return askInput("delete what?   set (last set) · weight · or words from an event title   (or cancel)", l => exec("rm " + l));
       if (/^(last|latest)$/.test(w)) { args = args.trim().slice(w.length).trim() || "set"; w = args.split(/\s+/)[0].toLowerCase(); }
       if (/^(sets?|lift)$/.test(w)) w = "set"; if (/^(weigh-?ins?|weights?)$/.test(w)) w = "weight"; if (w === "event" || w === "events") w = "event";
-      if (w === "set") { const e = gym && gym.entries.length ? [...gym.entries].sort((a, b) => b.id - a.id)[0] : null; if (!e) return err("no sets to delete."); return ask(`delete ${e.exercise} ${e.weight} lb × ${e.reps}${e.sets > 1 ? " × " + e.sets : ""} from ${e.date}? (y/n)`, async () => { gym.remove(e.id); undos.push({ label: `deleted set ${e.exercise}`, fn: () => gym.add({ date: e.date, day: e.day, exercise: e.exercise, weight: e.weight, reps: e.reps, sets: e.sets }) }); await print("✓ set deleted"); }); }
-      if (w === "weight") { const all = loadWeights(), e = all.find(x => x.date === today()) || all[all.length - 1]; if (!e) return err("no weigh-ins to delete."); return ask(`delete the ${e.kg.toFixed(1)} kg weigh-in from ${e.date}? (y/n)`, async () => { delWeight(e.date); undos.push({ label: "deleted weigh-in", fn: () => setWeight(e.date, e.kg) }); await print("✓ weigh-in deleted"); }); }
+      if (w === "set" || w === "weight") return err("sets and weigh-ins are logged on the phone now; the web only shows them.");
       if (w === "event" || cal) { const q = (w === "event" ? args.trim().slice(5) : args).trim(); let list = cal && q ? cal.find(q) : []; if (!list.length && cal && q) { const t = parseWhen(q.split(/\s+/)).title; if (t && t !== q) list = cal.find(t).filter(e => !w || true); }
         if (list.length > 1) { const pick = list.slice(0, 5); return choose(`"${q}" matches more than one event:`, pick.map(e => ({ label: `${fmtDay(e.s)} ${e.allDay ? "all day" : hhmm(e.s)}  ${e.title}`, value: e })), o => ask(`delete "${o.value.title}" (${fmtDay(o.value.s)}) from Google Calendar? This cannot be undone. (y/n)`, async () => { await cal.remove(o.value.id, o.value.cal); await print("✓ event deleted"); })); } if (!list.length) return err(q ? `no event in view matches "${q}".` : "usage: rm event <words from the title>"); const ev = list[0]; return ask(`delete "${ev.title}" (${fmtDay(ev.s)}) from Google Calendar? This cannot be undone. (y/n)`, async () => { await cal.remove(ev.id, ev.cal); await print("✓ event deleted"); }); }
       await err("delete what? delete set, delete weight, or delete <words from an event title>");
@@ -259,7 +258,7 @@ export function initTerminal(root, { demo = false, api = {} } = {}) {
   const mulX = s => (/^[A-Za-z_]\w*\s*\(.*\)\s*=|@/.test(s) ? s : s.replace(/(\d|\))\s*[x×]\s*(?=\d|\(|\.\d)/gi, "$1*"));   // 12 x 8 and 12x8 multiply; 2x on its own stays "2 times x"
 
   /* ---------- the library: about 130 more commands ---------- */
-  const lib = buildLibrary({ print, err, dim, ask, choose, A: api, calc, today, undos, parseWhen, fmtDay, hhmm, midnight, addDaysD, loadWeights, setWeight, delWeight, call: (n, a) => cmds[n](a), log, bottom, lastOut: () => lastOut, history: () => past, aliases: userAl, setAlias, names: () => Object.keys(cmds), timers: timersApi, askInput });
+  const lib = buildLibrary({ print, err, dim, ask, choose, A: api, calc, today, undos, parseWhen, fmtDay, hhmm, midnight, addDaysD, loadWeights, call: (n, a) => cmds[n](a), log, bottom, lastOut: () => lastOut, history: () => past, aliases: userAl, setAlias, names: () => Object.keys(cmds), timers: timersApi, askInput });
   Object.assign(cmds, lib.cmds);
   const allMeta = () => [...CORE.map(([cat, n, use, d, al]) => ({ cat, n, use, d, al: al || [] })), ...lib.meta];
   const ALIAS = Object.fromEntries(allMeta().flatMap(m => m.al.map(a => [a, m.n]))); const isCmd = n => Object.hasOwn(cmds, n);
