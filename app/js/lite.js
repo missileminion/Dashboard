@@ -14,6 +14,7 @@ import { dm } from "./dotfont.js";
 import { sleepMonth, earlyOrb, nightFlow, drawLanes, routeDots } from "./widgets.js";
 import { runlog, mergedRuns } from "./runlog.js";
 import { beat, startBeats } from "./pulse.js";
+import { initLiteBody } from "./litebody.js";
 import { drawNight } from "./sleepchart.js";
 import { line, vital } from "./charts.js";
 import { gh } from "./ghstore.js";
@@ -199,6 +200,8 @@ function renderBody(el) {
   const vo2 = [...series("vo2max", 30)].reverse().find(x => x.v != null), vo2Old = get(addDays(vo2?.d || today, -30), "vo2max"), vo2Chg = vo2 && vo2Old ? 100 * (vo2.v / vo2Old - 1) : null;
   el.innerHTML = `
   <div class="card"><div class="kick">Body check ${ib("early")}</div><div id="orb"></div></div>
+  <div class="kick sec">Body ${ib("bodyLog")}</div>
+  <div id="bodyBox"></div>
   <div class="kick sec">Vitals ${ib("vitals")}</div>
   ${(() => { const l = [...series("restingHr", 14)].reverse().find(x => x.v != null); return l ? `<div class="card hb"><div class="kick" style="margin:0">Heart ${ib("vitals")}</div><div class="hb-row">${beat(l.v)}<div class="hb-n">${dm(String(Math.round(l.v)))}<small>bpm at rest</small></div></div></div>` : ""; })()}
   <div class="list vitals">${vitalRow("restingHr", "Resting HR", "bpm", 0)}${vitalRow("hrv", "HRV", "ms", 0)}${vitalRow("breathing", "Breathing", "br/min", 1)}${vitalRow("spo2", "SpO2", "%", 1)}${vitalRow("skinTempDelta", "Skin temp Δ", "°C", 2)}</div>
@@ -214,6 +217,7 @@ function renderBody(el) {
   ${runsHTML()}`;
   try { earlyOrb($("orb"), m.signs, try_(() => A.earlySigns(byDate, addDays(today, -1), addDays))); } catch (e) { console.error(e); }
   try { line($("lrhr"), series("restingHr", 90), { h: 78 }); } catch (e) { console.error(e); }
+  try { body.mount($("bodyBox")); } catch (e) { console.error(e); }
   startBeats();
 }
 
@@ -352,6 +356,7 @@ const gym = initLiteGym($("gymBox"), { demo: DEMO, toast, onChange: entries => {
 } });
 const tempo = initTempo($("tempoBox"));
 const notes = initNotes(pane("notes"), { demo: DEMO, toast });
+const body = initLiteBody({ demo: DEMO, toast });   // body weight and body fat: logged on Health → Body, synced as body-log.json
 
 // Android Back: popover → sheet → note editor / folder → previous tab → leave the app (MainActivity asks this)
 window.__back = () => {

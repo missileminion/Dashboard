@@ -405,3 +405,16 @@ details.adv{margin:22px 0 0;border-top:1px solid var(--line2);padding-top:12px} 
 .ptc{display:flex;align-items:center;gap:6px} .ptc .num{font:600 16px var(--mono);min-width:4ch;text-align:center}
 .ptc button{height:34px;min-width:34px;border-radius:17px;border:1px solid var(--line2);background:var(--panel);color:var(--tx);font:600 15px var(--mono)}
 .ptc .pt-off,.ptc .pt-on{padding:0 12px;font:500 12px var(--mono)}
+/* Body (litebody.js): the body weight / body fat trend card above the logging wheel */
+.bl .seg{margin-bottom:14px}
+.bl-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.bl-big{line-height:0;color:var(--good)} .bl-big .dm{height:40px} .bl-big small{display:block;margin-top:10px;line-height:1;font:500 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--tx3)}
+.bl-r{font:600 14px var(--mono);color:var(--tx);white-space:nowrap;padding-bottom:16px} .bl-r i{font-style:normal;font-weight:500;font-size:11px;color:var(--tx3);margin-left:3px}
+.bl-ch{display:block;width:100%;height:auto;margin:14px 0 4px;overflow:visible}
+.bl-ch .bl-raw{fill:var(--tx3);opacity:.55} .bl-ch .bl-tr{fill:none;stroke:var(--tx);stroke-width:2.4;stroke-linecap:round;stroke-dasharray:0 4.6}
+.bl-ch text{font:500 9.5px var(--mono);fill:var(--tx3)}
+.bl-last{font:500 11px var(--mono);color:var(--tx3)}
+.bl-comp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.bl-comp span{display:block;font:500 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--tx3);margin-bottom:4px}
+.bl-comp b{font:600 15px var(--mono);white-space:nowrap} .bl-comp i{font-style:normal;font-weight:500;font-size:10.5px;color:var(--tx3);margin-left:2px}
+.bl-comp .bl-d{display:block;font:500 11px var(--mono);color:var(--tx2);margin-top:3px}
