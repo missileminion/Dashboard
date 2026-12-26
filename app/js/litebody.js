@@ -61,7 +61,7 @@ export function initLiteBody({ demo = false, toast = () => {} } = {}) {
         <div class="bl-last">last ${f1(toDisp(k, s.last.v))}${U(k)} · ${short(s.last.date)}</div>` : `<div class="bl-last" style="margin:14px 0 4px">No ${k === "bodyFat" ? "body fat" : "weight"} logged yet</div>`}
       ${c ? `<div class="bl-comp"><div><span>Lean</span><b>${mass(c.lean)}${chg(c.dLean)}</b></div><div><span>Fat</span><b>${mass(c.fat)}${chg(c.dFat)}</b></div><div><span>Change</span><b>4<i>wk</i></b></div></div>` : ""}
     </div>
-    <div class="wt"><button class="rnd" type="button" data-w="-1" aria-label="Less">−</button><div class="big" id="bV">${dm(f1(val))}<small>${U(k)}</small></div><button class="rnd" type="button" data-w="1" aria-label="More">+</button></div>
+    <div class="wt solo"><div class="big" id="bV">${dm(f1(val))}<small>${U(k)}</small></div></div>
     <div class="rwrap" aria-hidden="true"><div class="ruler" id="bR"><i class="sp"></i><div class="rtrack" id="bRT">${ticks()}</div><i class="sp"></i></div></div>
     <button class="log" type="button" id="bLog">Log ${k === "bodyFat" ? "body fat" : "weight"}</button>
     <div class="sub ${statusBad ? "bad" : ""}" id="bSt" style="text-align:center;margin-top:10px">${esc(status)}</div>
@@ -85,14 +85,8 @@ export function initLiteBody({ demo = false, toast = () => {} } = {}) {
     }, { passive: true });
   }
   const paint = () => { const el = root?.querySelector("#bV"); if (el) el.innerHTML = dm(f1(val)) + `<small>${U(metric)}</small>`; };
-  const bump = d => { const [a, b] = RANGE(); val = r1(Math.max(a, Math.min(b, val + d / 10))); paint(); rulerTo(); haptic(detent(val)); };
 
-  let hold = 0, holdT = 0;
-  const stop = () => { clearTimeout(holdT); clearInterval(hold); hold = holdT = 0; };
   function wire(el) {
-    el.addEventListener("pointerdown", e => { const b = e.target.closest("[data-w]"); if (!b) return; const d = +b.dataset.w; bump(d); holdT = setTimeout(() => (hold = setInterval(() => bump(d), 70)), 380); });
-    ["pointerup", "pointercancel", "pointerleave"].forEach(t => el.addEventListener(t, stop));
-    el.addEventListener("contextmenu", e => e.target.closest("[data-w]") && e.preventDefault());
     el.addEventListener("click", e => {
       const t = e.target.closest("button"); if (!t) return;
       if (t.dataset.m) { metric = t.dataset.m; try { localStorage.setItem("body.metric", metric); } catch {} val = null; armed = null; haptic("major"); draw(); }

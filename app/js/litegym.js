@@ -88,7 +88,7 @@ export function initLiteGym(root, { demo = false, toast = () => {}, onChange = (
     <div class="seg" id="gDay">${Object.keys(PROGRAM).map(k => `<button type="button" data-d="${k}" class="${k === day ? "on" : ""}">${k}</button>`).join("")}</div>
     <div class="sel"><select id="gEx" aria-label="Exercise">${prog.map(([n]) => `<option ${n === ex ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
     <div class="glinfo"><span>${esc(target)}</span><span>${l ? `last ${fmt(toDisp(l.weight))} × ${l.reps} · ${short(l.date)}` : "first time"}</span></div>
-    <div class="wt"><button class="rnd" type="button" data-w="-1" aria-label="Less weight">−</button><div class="big" id="gW">${dm(fmt(toDisp(weight)))}<small>${unit}</small></div><button class="rnd" type="button" data-w="1" aria-label="More weight">+</button></div>
+    <div class="wt solo"><div class="big" id="gW">${dm(fmt(toDisp(weight)))}<small>${unit}</small></div></div>
     <div class="rwrap" aria-hidden="true"><div class="ruler" id="gR"><i class="sp"></i><div class="rtrack" id="gRT">${ticks()}</div><i class="sp"></i></div></div>
     <div class="opts"><div class="seg sm" id="gStep">${[.25, 1, 5].map(s => `<button type="button" data-s="${s}" class="${s === step ? "on" : ""}">${s === .25 ? ".25" : s}</button>`).join("")}</div>
       <div class="seg sm" id="gUnit">${["lb", "kg"].map(u => `<button type="button" data-u="${u}" class="${u === unit ? "on" : ""}">${u}</button>`).join("")}</div></div>
@@ -126,13 +126,7 @@ export function initLiteGym(root, { demo = false, toast = () => {}, onChange = (
     return `<div class="kick sec">Recent</div><div class="list">${ds.map(d => { const es = entries.filter(e => e.date === d), n = es.reduce((s, e) => s + (e.sets || 1), 0); return `<div class="row"><div class="k">${short(d)} · ${esc(es[0].day || "")}</div><div class="v"><span class="num">${n}</span><span class="u">sets</span></div></div>`; }).join("")}</div>`;
   }
 
-  // ---- input: one listener for the whole pane; + and − repeat while held ----
-  let hold = 0, holdT = 0;
-  const bump = (d) => { weight = Math.max(0, Math.min(600, toLb(Math.round((toDisp(weight) + d * step) / step) * step))); paintW(); rulerTo(); haptic(detent(toDisp(weight))); };
-  const stop = () => { clearTimeout(holdT); clearInterval(hold); hold = holdT = 0; };
-  root.addEventListener("pointerdown", e => { const b = e.target.closest("[data-w]"); if (!b) return; const d = +b.dataset.w; bump(d); holdT = setTimeout(() => (hold = setInterval(() => bump(d), 70)), 380); });
-  ["pointerup", "pointercancel", "pointerleave"].forEach(t => root.addEventListener(t, stop));
-  root.addEventListener("contextmenu", e => e.target.closest("[data-w]") && e.preventDefault());
+  // ---- input: one listener for the whole pane ----
   root.addEventListener("click", e => {
     const t = e.target.closest("button"); if (!t) return;
     if (t.dataset.d && !t.dataset.k) { day = t.dataset.d; try { localStorage.setItem("gymlog.day", day); } catch {} ex = null; pickEx(); armed = null; draw(); }
