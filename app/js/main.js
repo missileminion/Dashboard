@@ -411,8 +411,6 @@ function renderMorning({ signs, rd, lb, sq, lastNight, sf, sfPrev, bed }) {
     state = { day: today, sig, at: Date.now(), why: why.join(" and ") };
   }
   if (!DEMO) try { localStorage.setItem("report.state", JSON.stringify(state)); } catch {}
-  $("morningDate").textContent = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) + ` · updated ${new Date(state.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}${state.why ? " for " + state.why : ""}`;
-  $("morning").innerHTML = rep.paras.map(p => `<p class="mpara">${p}</p>`).join("");
 }
 const last2 = k => { for (let i = 0; i < 4; i++) { const v = byDate[addDays(today, -i)]?.[k]; if (v != null) return v; } return null; };
 
