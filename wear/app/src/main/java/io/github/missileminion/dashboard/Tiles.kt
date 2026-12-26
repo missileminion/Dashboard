@@ -76,7 +76,7 @@ class TodayTile : TileService() {
             .addContent(Tiles.gap(4f))
             .addContent(Tiles.text(day?.uppercase() ?: "RUN DAY", 34f, TX, bold = true, spacing = .08f))
             .addContent(Tiles.gap(8f))
-            .addContent(Tiles.text(if (today.isEmpty()) "nothing logged yet" else "${today.size} ${if (today.size == 1) "set" else "sets"} today", 13f, if (today.isEmpty()) TX3 else TX))
+            .addContent(Tiles.text(if (today.isEmpty()) "nothing logged yet" else Store.setCount(today).let { "$it ${if (it == 1) "set" else "sets"} today" }, 13f, if (today.isEmpty()) TX3 else TX))
         if (last != null) col.addContent(Tiles.gap(4f)).addContent(Tiles.text("${last.exercise.substringBefore(" (").take(22)} · ${fmtW(Store.dispFor(last.exercise, last.weight))}×${last.reps}", 11f, TX2))
         return Tiles.tile(Tiles.screen(col.build(), Tiles.open(this, if (day == null) "run" else "today")), 30 * 60_000L)
     }

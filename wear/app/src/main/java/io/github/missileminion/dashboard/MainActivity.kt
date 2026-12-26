@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this); Run.init(this)
-        take(intent)
+        if (savedInstanceState == null) take(intent)   // reopened by the system: its old intent must not start another run
         setContent { MaterialTheme { App() } }
     }
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); take(intent) }
@@ -167,7 +167,7 @@ private fun DayCard(day: String, onExercise: (String, String) -> Unit, onToday: 
                 Spacer(Modifier.height(12.dp))
                 BasicText("${list.size} exercises", style = TextStyle(color = TX2, fontSize = 12.sp, fontFamily = MONO))
                 Spacer(Modifier.height(4.dp))
-                BasicText(if (doneToday.isEmpty()) "nothing logged today" else "${doneToday.size} ${if (doneToday.size == 1) "set" else "sets"} today  ›", Modifier.clip(RoundedCornerShape(8.dp))
+                BasicText(if (doneToday.isEmpty()) "nothing logged today" else Store.setCount(doneToday).let { "$it ${if (it == 1) "set" else "sets"} today  ›" }, Modifier.clip(RoundedCornerShape(8.dp))
                     .combinedClickable(enabled = doneToday.isNotEmpty(), onClick = { view.hap(Hap.TAP); onToday() }).padding(horizontal = 6.dp, vertical = 2.dp),
                     style = TextStyle(color = if (doneToday.isEmpty()) TX3 else TX, fontSize = 12.sp, fontFamily = MONO))
                 Spacer(Modifier.height(18.dp))
@@ -249,7 +249,7 @@ private fun RunCard() {
                         Spacer(Modifier.height(if (Store.paceTarget > 0) 14.dp else 22.dp))
                         Box(Modifier.size(64.dp).clip(CircleShape).background(TX).combinedClickable(onClick = {
                             view.hap(Hap.TAP)
-                            perms.launch(arrayOf(HR_PERM, Manifest.permission.ACTIVITY_RECOGNITION, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            perms.launch(arrayOf(HR_PERM, Manifest.permission.ACTIVITY_RECOGNITION, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) + if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray())
                         }), contentAlignment = Alignment.Center) {
                             BasicText("START", style = TextStyle(color = BG, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = MONO, letterSpacing = 1.sp))
                         }
@@ -301,7 +301,7 @@ fun WeightScreen(st: LogState) {
     val maxDisp = Store.dispFor(st.ex, 600.0)
     val shown by animateFloatAsState(disp.toFloat(), spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 900f), label = "dial")
     val pulse by animateFloatAsState(if (showLogged) .35f else 1f, spring(stiffness = 600f), label = "pulse")
-    val exToday = Store.todays().count { it.exercise == st.ex }
+    val exToday = Store.setCount(Store.todays().filter { it.exercise == st.ex })
 
     fun turn(n: Int) {
         when (st.focus) {
@@ -402,7 +402,7 @@ fun TodayScreen() {
     LaunchedEffect(armed) { if (armed != null) { delay(3000); armed = null } }
     val sets = Store.todays()
     ScalingLazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 28.dp)) {
-        item { BasicText(if (sets.isEmpty()) "No sets today" else "Today · ${sets.size} ${if (sets.size == 1) "set" else "sets"}", style = TextStyle(color = TX2, fontSize = 12.sp, fontFamily = MONO)) }
+        item { BasicText(if (sets.isEmpty()) "No sets today" else Store.setCount(sets).let { "Today · $it ${if (it == 1) "set" else "sets"}" }, style = TextStyle(color = TX2, fontSize = 12.sp, fontFamily = MONO)) }
         items(sets, key = { it.id }) { e ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(PANEL).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

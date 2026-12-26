@@ -21,7 +21,7 @@ import java.time.Duration
 import java.time.Instant
 
 // A run, tracked by the watch's Health Services (the same engine Samsung Health and Google's apps use): heart rate, distance,
-// pace, calories, GPS. Health Services keeps the run going in its own process if this app is closed; reopening the app picks it up.
+// pace, calories, GPS. RunService keeps this app alive for the whole run, also with the screen off; if the app is closed anyway, reopening it picks the run up.
 object Run {
     enum class S { IDLE, STARTING, ACTIVE, PAUSED, ENDED }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -39,7 +39,9 @@ object Run {
     private var checkpoint: Pair<Duration, Instant>? = null
     private var tileAt = 0L
     // what is kept for the run log (sent to the phone when the run ends): GPS route, heart rate every 5 s, start time
-    private var startedAt = 0L
+    private var startedAt = 0L                                      // also kept in preferences: the app can be closed and reopened during a run
+    private var finalSec: Long? = null                              // active time of the finished run; set once, so a run is saved and sent once
+    private val prefs get() = app.getSharedPreferences("run", Context.MODE_PRIVATE)
     private val route = ArrayList<DoubleArray>()
     private val hrSamples = ArrayList<IntArray>()
     // pace coach: a smoothed pace compared with the target from the phone; a buzz pattern when off it (rate-limited)
@@ -47,33 +49,43 @@ object Run {
     var cue by mutableStateOf(""); private set   // "speed up", "ease off", "on pace" or ""
 
     fun activeSeconds(now: Instant = Instant.now()): Long {
+        finalSec?.let { return it }   // an ended exercise reports no active time
         val (d, at) = checkpoint ?: return 0
         return (if (state == S.ACTIVE) d + Duration.between(at, now) else d).seconds.coerceAtLeast(0)
     }
     /** min:sec per km from the current speed, or null when standing still */
     fun paceSecPerKm(): Long? = speed?.takeIf { it > 0.3 }?.let { (1000 / it).toLong() }
-    // heart rate zones as % of an estimated max (220 − age is not known here, so 190 bpm; the phone can send the real one later)
-    fun zone(bpm: Double?, max: Double = 190.0): Int = when { bpm == null -> 0; bpm < .6 * max -> 1; bpm < .7 * max -> 2; bpm < .8 * max -> 3; bpm < .9 * max -> 4; else -> 5 }
+    // heart rate zones as % of the estimated max the phone sends (220 − age, the same as its own zones)
+    fun zone(bpm: Double?, max: Double = Store.hrMax.toDouble()): Int = when { bpm == null -> 0; bpm < .6 * max -> 1; bpm < .7 * max -> 2; bpm < .8 * max -> 3; bpm < .9 * max -> 4; else -> 5 }
 
     private val client get() = HealthServices.getClient(app).exerciseClient
     private val callback = object : ExerciseUpdateCallback {
         override fun onExerciseUpdateReceived(update: ExerciseUpdate) {
+            if (finalSec != null && state == S.IDLE) return   // a last update after the summary was closed
+            val before = activeSeconds(); val ended = update.exerciseStateInfo.state.isEnded
             val m = update.latestMetrics
-            m.getData(DataType.HEART_RATE_BPM).lastOrNull()?.value?.let { v -> if (v > 0) { hr = v; hrSum += v; hrN++; if (v > hrMax) hrMax = v } }
-            m.getData(DataType.DISTANCE_TOTAL)?.total?.let { distanceM = it }
-            m.getData(DataType.CALORIES_TOTAL)?.total?.let { calories = it }
+            if (!ended) update.activeDurationCheckpoint?.let { checkpoint = it.activeDuration to it.time }
+            // with the screen off the readings arrive in batches: keep every one, each at its own time
+            val boot = Instant.ofEpochMilli(System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime())
+            m.getData(DataType.HEART_RATE_BPM).forEach { p ->
+                val v = p.value; if (v <= 0) return@forEach
+                hr = v; hrSum += v; hrN++; if (v > hrMax) hrMax = v
+                val at = if (ended) before.toInt() else activeSeconds(boot.plus(p.timeDurationFromBoot)).toInt()
+                if (hrSamples.isEmpty() || at - hrSamples.last()[0] >= 5) hrSamples.add(intArrayOf(at, v.toInt()))
+            }
+            m.getData(DataType.DISTANCE_TOTAL)?.total?.let { distanceM = maxOf(distanceM, it) }
+            m.getData(DataType.CALORIES_TOTAL)?.total?.let { calories = maxOf(calories, it) }
             m.getData(DataType.SPEED).lastOrNull()?.value?.let { speed = it }
-            update.activeDurationCheckpoint?.let { checkpoint = it.activeDuration to it.time }
             val sec = activeSeconds().toInt()
             m.getData(DataType.LOCATION).forEach { p ->   // the route: a point when we have moved about 8 m
                 val la = p.value.latitude; val lo = p.value.longitude; val l = route.lastOrNull()
                 if (l == null || Math.hypot((la - l[0]) * 111_000, (lo - l[1]) * 111_000 * Math.cos(Math.toRadians(la))) > 8) route.add(doubleArrayOf(la, lo))
             }
-            hr?.let { b -> if (hrSamples.isEmpty() || sec - hrSamples.last()[0] >= 5) hrSamples.add(intArrayOf(sec, b.toInt())) }
             coach(sec)
             val st = update.exerciseStateInfo.state
             val was = state
-            state = when { st.isEnded -> S.ENDED; st.isPaused -> S.PAUSED; else -> S.ACTIVE }
+            if (ended) { android.util.Log.i("Run", "ended: ${update.exerciseStateInfo.endReason}"); finish(before) }   // also when the watch itself ended the run
+            else if (finalSec == null) state = if (st.isPaused) S.PAUSED else S.ACTIVE
             val t = System.currentTimeMillis()
             if (state != was || t - tileAt > 30_000) { tileAt = t; Tiles.refresh(app) }   // the Run tile shows live pace: redraw it at most every 30 s
         }
@@ -85,32 +97,44 @@ object Run {
 
     fun init(ctx: Context) {
         if (::app.isInitialized) return; app = ctx.applicationContext
-        scope.launch {   // a run already in progress (app was closed): listen to it again
-            runCatching { if (client.getCurrentExerciseInfoAsync().await().exerciseTrackedStatus == androidx.health.services.client.data.ExerciseTrackedStatus.OWNED_EXERCISE_IN_PROGRESS) { client.setUpdateCallback(callback); state = S.ACTIVE } }
-        }
+        scope.launch { val on = runCatching { reattach() }.getOrDefault(false); if (!on && state == S.IDLE) RunService.stop(app) }
+    }
+    // a run of ours already in progress (the app was closed): listen to it again
+    private suspend fun reattach(): Boolean {
+        if (client.getCurrentExerciseInfoAsync().await().exerciseTrackedStatus != androidx.health.services.client.data.ExerciseTrackedStatus.OWNED_EXERCISE_IN_PROGRESS) return false
+        startedAt = prefs.getLong("startedAt", 0L); client.setUpdateCallback(callback); state = S.ACTIVE; RunService.start(app); return true
     }
 
     fun start() {
         if (state == S.STARTING || state == S.ACTIVE || state == S.PAUSED) return
-        startedAt = System.currentTimeMillis(); route.clear(); hrSamples.clear(); ema = null; cueAt = 0; cue = ""
+        finalSec = null; route.clear(); hrSamples.clear(); ema = null; cueAt = 0; cue = ""
         state = S.STARTING; error = null; hr = null; hrMax = 0.0; hrSum = 0.0; hrN = 0; distanceM = 0.0; calories = 0.0; speed = null; checkpoint = Duration.ZERO to Instant.now()
+        RunService.start(app)   // before the exercise, while the app is on screen: Android does not allow it later
         scope.launch {
             try {
+                if (reattach()) return@launch   // starting another one would end the run in progress
+                startedAt = System.currentTimeMillis(); prefs.edit().putLong("startedAt", startedAt).apply()
                 val caps = client.getCapabilitiesAsync().await().getExerciseTypeCapabilities(ExerciseType.RUNNING)
                 val want = setOf(DataType.HEART_RATE_BPM, DataType.DISTANCE_TOTAL, DataType.CALORIES_TOTAL, DataType.SPEED, DataType.LOCATION)
                 val types = want.filter { it in caps.supportedDataTypes }.toSet()
                 client.setUpdateCallback(callback)
                 client.startExerciseAsync(ExerciseConfig.builder(ExerciseType.RUNNING).setDataTypes(types).setIsGpsEnabled(true).build()).await()
                 state = S.ACTIVE; Tiles.refresh(app)
-            } catch (e: Exception) { state = S.IDLE; error = if (e is SecurityException || e.message?.contains("permission", true) == true) "Allow heart rate and location to start a run" else "Could not start the run" }
+            } catch (e: Exception) { state = S.IDLE; RunService.stop(app); error = if (e is SecurityException || e.message?.contains("permission", true) == true) "Allow heart rate and location to start a run" else "Could not start the run" }
         }
     }
     fun pause() = scope.launch { runCatching { client.pauseExerciseAsync().await() } }
     fun resume() = scope.launch { runCatching { client.resumeExerciseAsync().await() } }
     fun end() = scope.launch {
-        val sec = activeSeconds(); val km = distanceM / 1000   // read before ending: an ended exercise reports no active time
-        runCatching { client.endExerciseAsync().await() }; state = S.ENDED; cue = ""
-        Store.saveRun(km, sec)
+        val sec = activeSeconds()   // read before ending: an ended exercise reports no active time
+        runCatching { client.endExerciseAsync().await() }; finish(sec)
+    }
+    // the end of a run, whoever ended it: the summary, the Run tile and the phone. Only the first call counts.
+    @Synchronized private fun finish(sec: Long) {
+        if (finalSec != null) return; finalSec = sec; state = S.ENDED; cue = ""; RunService.stop(app)
+        if (startedAt <= 0) startedAt = System.currentTimeMillis() - sec * 1000   // unknown start (should not happen): without one the phone would drop the run
+        Store.saveRun(distanceM / 1000, sec)
+        android.util.Log.i("Run", "saved: $sec s, ${hrSamples.size} heart-rate readings, longest gap ${hrSamples.zipWithNext { x, y -> y[0] - x[0] }.maxOrNull()} s, ${route.size} route points")
         if (sec >= 60) Store.sendRun(runJson(sec))   // to the phone, which adds it to the run log on GitHub
     }
 

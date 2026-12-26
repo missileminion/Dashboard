@@ -62,9 +62,12 @@ object Store {
     var synced by mutableStateOf(0L); private set
     var paceTarget by mutableStateOf(0); private set                // s/km from the phone (Body → Run), 0 = off                   // when the phone last published
 
+    var hrMax by mutableStateOf(190); private set                   // bpm, 220 − age from the phone's profile; 190 until it has sent one
+
     val all: List<Entry> get() { val m = LinkedHashMap<Long, Entry>(); phoneEntries.forEach { m[it.id] = it }; mine.forEach { m[it.id] = it }; return m.values.filter { it.id !in deleted } }
     fun today() = LocalDate.now().toString()
     fun todays() = all.filter { it.date == today() }.sortedByDescending { it.id }
+    fun setCount(list: List<Entry>) = list.sumOf { it.sets.coerceAtLeast(1) }   // sets done, counted like the phone (one entry can be 3 sets)
     fun lastOf(ex: String) = all.filter { it.exercise == ex }.maxWithOrNull(compareBy<Entry>({ it.date }, { it.id }))
     fun scheduled(): String { val g = LocalDate.now().dayOfWeek.value % 7; for (k in 0 until 7) { val w = week[(g + k) % 7]; if (w != null && program.containsKey(w)) return w }; return program.keys.first() }
     fun toDisp(lb: Double) = if (unit == "kg") lb * KG else lb
@@ -120,6 +123,7 @@ object Store {
         o.optJSONArray("week")?.let { a -> if (a.length() == 7) week = (0 until 7).map { if (a.isNull(it)) null else a.getString(it) } }
         unit = o.optString("unit", unit).takeIf { it == "kg" || it == "lb" } ?: unit
         if (o.has("step")) { step = o.optDouble("step", step) }
+        o.optInt("hrMax", 0).takeIf { it in 120..230 }?.let { hrMax = it }
         if (o.has("paceTarget")) paceTarget = o.optInt("paceTarget", 0)
         o.optJSONArray("entries")?.let { a -> phoneEntries = (0 until a.length()).mapNotNull { runCatching { Entry.of(a.getJSONObject(it)) }.getOrNull() } }
         synced = System.currentTimeMillis()
@@ -150,7 +154,7 @@ object Store {
 
     fun onData(events: DataEventBuffer) {
         for (ev in events) if (ev.type == DataEvent.TYPE_CHANGED) when (ev.dataItem.uri.path) {
-            "/gym/state" -> runCatching { DataMapItem.fromDataItem(ev.dataItem).dataMap.getString("json")?.let { applyState(JSONObject(it)) } }
+            "/gym/state" -> runCatching { DataMapItem.fromDataItem(ev.dataItem).dataMap.getString("json")?.let { applyState(JSONObject(it)); Tiles.refresh(app) } }
             "/face/state" -> runCatching { DataMapItem.fromDataItem(ev.dataItem).dataMap.getString("json")?.let { FaceData.apply(app, it); FaceSources.refresh(app) } }
         }
     }

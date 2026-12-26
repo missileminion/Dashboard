@@ -126,6 +126,7 @@ object Ring {
         val evs = (if (preview) listOf(Triple(now - 30, now + 30, ""), Triple(now + 90, now + 150, "")) else
             FaceData.events.map { Triple((it.start - midnight) / 60000f, (it.end - midnight) / 60000f, it.title) })
             .filter { it.second > now && it.first < now + 720 }.sortedBy { it.first }
+            .map { val e = min(it.second, now + 719f); Triple(maxOf(it.first, e - 719f), e, it.third) }   // the ring holds 12 hours: a longer event stops there instead of wrapping round
         val next = evs.firstOrNull()
         val bed = runCatching { val (h, m) = FaceData.bedBy.split(":").map { it.toInt() }; h * 60 + m }.getOrNull() ?: if (preview) 23 * 60 + 40 else null
         val bedCm = bed?.let { var b = it.toFloat(); if (b < now) b += 1440; if (b - now < 720) b % 720 else null }

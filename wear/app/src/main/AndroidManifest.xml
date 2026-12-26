@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- keeps the run going with the screen off (RunService.kt); the notification is the shortcut back to it -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <queries><package android:name="com.google.android.wearable.healthservices" /></queries>
     <application android:label="Gym" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@android:style/Theme.DeviceDefault" android:allowBackup="true">
         <uses-library android:name="com.google.android.wearable" android:required="false" />
@@ -20,6 +25,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".RunService" android:exported="false" android:foregroundServiceType="health|location" />
         <!-- CORE · INSTRUMENT's live parts (the face itself is wear-face/): the hub text and the event ring (FaceSources.kt) -->
         <service android:name=".HubSource" android:label="Core · hub" android:icon="@drawable/ic_dash_foreground" android:exported="true" android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
