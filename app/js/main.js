@@ -1,8 +1,8 @@
 import { getToken, hasToken } from "./auth.js";
-import { healthPull, healthPush } from "./cloud.js";
+import { healthPull, healthPush, healthTrouble, healthPullTrouble } from "./cloud.js";
 import { sync, allDays, getMeta, loadSleepHr, loadRunHr, SCHEMA } from "./sync.js";
 import { formulas } from "./formulas.js";
-import { $, mean, sum, sd, ymd, addDays, f, hm, mmss, pad, dayLabel, delta, tile, slot, esc, n3 } from "./util.js";
+import { $, mean, sum, sd, ymd, addDays, f, hm, mmss, clock, pad, dayLabel, delta, tile, slot, esc, n3 } from "./util.js";
 import { bars, line, vital } from "./charts.js";
 import { drawNight } from "./sleepchart.js";
 import * as A from "./analytics.js";
@@ -36,7 +36,6 @@ const series = (key, n, end = today) => [...Array(n)].map((_, i) => { const d = 
 const vals = s => s.map(x => x.v);
 const win = (key, n, back = 0) => vals(series(key, n, addDays(today, -back)));
 const monday = d => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return ymd(x); };
-const clock = m => `${pad(Math.floor(m / 60) % 24)}:${pad(Math.round(m % 60) % 60)}`;
 const slotOrValue = (label, v, unit, fmt = v => String(Math.round(v))) => (v == null ? slot(label) : tile(label, fmt(v), unit, ""));
 
 // ---- render ----
@@ -83,7 +82,7 @@ function render() {
   // sleep
   st7 = mean(win("sleepMin", 14)), st7p = mean(win("sleepMin", 14, 14)), lastNight = nights[nights.length - 1], sq = lastNight ? A.sleepQuality(lastNight, days) : null;
   sqTile = sq == null ? slot("Sleep quality", "Needs a night with stage data", "sleepQuality") :
-    tile("Sleep quality", Math.round(sq.score), "/ 100", `<div class="basis">last night</div>`, "", "sleepQuality", bad("sleepQuality", sq.score));
+    tile("Sleep quality", Math.round(sq.score), "/ 100", `<div class="basis">${lastNight.date === today ? "last night" : dayLabel(lastNight.date)}</div>`, "", "sleepQuality", bad("sleepQuality", sq.score));
   });
   step("Sleep tiles", () => {
   $("sleepKpi").innerHTML = sqTile +
@@ -102,16 +101,16 @@ function render() {
   $("loadKpi").innerHTML =
     tile("Active zone min", a7 == null ? null : Math.round(a7), "min / 7d", delta(a7, a7p, "min", true, "vs prior 7 days"), "", "", bad("azmWeek", a7)) +
     weeksTile() +
-    `<div class="card"><div class="lbl">Workouts last week</div><div class="val ${gymLast == null ? "gap" : red("workouts", gymLast)}">${gymLast ?? "—"}<small>of 6 days</small></div>${gymLast == null ? `<div class="basis">tracking restarted ${A.gymTracking.start}</div>` : ""}</div>` + weekTile();
+    `<div class="card"><div class="lbl">Workouts last week</div><div class="val ${gymLast == null ? "gap" : red("workouts", gymLast)}">${gymLast ?? "—"}<small>of ${A.TARGET.gymPerWeek} days</small></div>${gymLast == null ? `<div class="basis">tracking restarted ${A.gymTracking.start}</div>` : ""}</div>` + weekTile();
   });
   step("Illness signs data", () => { signs = A.earlySigns(byDate, today, addDays); });
   step("Runs", () => renderRuns());
-  if (!DEMO) runlog.pull().then(() => { try { renderRuns(); } catch {} });   // runs from the watch, through GitHub
   step("Gym", () => renderGym());
   step("Body Check", () => earlyOrb($("orb"), signs, A.earlySigns(byDate, addDays(today, -1), addDays)));
-  step("Today", () => renderToday(signs, rd, lb, sq, lastNight));
+  const fresh = A.recentNight(lastNight, today, addDays), freshQ = fresh ? sq : null;   // an old night does not steer today
+  step("Today", () => renderToday(signs, rd, lb, freshQ, fresh));
   step("Weekly review", () => renderReview());
-  step("Morning report", () => renderMorning({ signs, rd, lb, sq, lastNight, sf, sfPrev, bed }));
+  step("Morning report", () => renderMorning({ signs, rd, lb, sq: freshQ, lastNight: fresh, sf, sfPrev, bed }));
   step("Vitals", () => {
     const vrow = (k, name, unit, dec) => { const l = last(k); if (!l) return vital(name, null, unit, null, dec); const base = vals(series(k, 31, addDays(l.d, -1))); const m = mean(base), s = sd(base); return vital(name, l.v, unit, s == null ? null : [m - s, m + s], dec, l.d === today ? "" : ` · from ${dayLabel(l.d)}`); };
     $("vitals").innerHTML = vrow("restingHr", "Resting HR", "bpm", 0) + vrow("hrv", "HRV", "ms", 0) + vrow("breathing", "Breathing", "br/min", 1) + vrow("spo2", "SpO2", "%", 1) + vrow("skinTempDelta", "Skin temp Δ", "°C", 2);
@@ -132,7 +131,7 @@ let flowToken = 0;
 async function drawSleepCard(nights) {
   if (!nights.length) { $("hyp").innerHTML = `<div class="basis" style="padding:var(--s6) 0">No sleep data yet.</div>`; $("sleepStats").innerHTML = ""; $("nightLbl").textContent = "—"; $("prevN").disabled = $("nextN").disabled = true; return; }
   const n = nights[selNight];
-  $("nightLbl").textContent = selNight === nights.length - 1 ? "Last night" : dayLabel(n.date);
+  $("nightLbl").textContent = n.date === today ? "Last night" : dayLabel(n.date);
   $("prevN").disabled = selNight <= 0; $("nextN").disabled = selNight >= nights.length - 1;
   $("tip").style.display = "none"; $("stageNote").textContent = ""; $("sleepInfo").dataset.i = { lanes: "nightFlow", stages: "stages" }[view];
   if (view === "stages") {
@@ -177,8 +176,8 @@ function renderRuns() {
     tile("Last run", runs.length ? Math.round((new Date(today) - new Date(runs[0].date)) / 864e5) : null, runs.length && Math.round((new Date(today) - new Date(runs[0].date)) / 864e5) === 1 ? "day ago" : "days ago", `<div class="basis">${runs.length ? new Date(runs[0].date + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }) : "No runs from the band yet"}</div>`) +
     tile("Latest run form", latest?.P == null ? null : (latest.P >= 0 ? "+" : "−") + n3(latest.P), "% vs baseline", `<div class="basis">${latest ? latest.E.toFixed(3) + " m per heartbeat" : "Needs runs with heart rate"}</div>`, "", "", latest?.P != null && bad("runChange", latest.P)) +
     tile("Momentum", rf.momentum == null ? null : (rf.momentum >= 0 ? "+" : "−") + n3(rf.momentum), "% / week", `<div class="basis">${rf.note}</div>`, "", "", rf.momentum != null && bad("runChange", rf.momentum));
-  const vo = [...series("vo2max", 60)].reverse().find(x => x.v != null), vo30 = mean(series("vo2max", 12, addDays(today, -25)).map(x => x.v)), voPct = vo && vo30 ? 100 * (vo.v / vo30 - 1) : null;
-  $("runKpi").insertAdjacentHTML("beforeend", vo == null ? slot("Cardio fitness", "No estimate from the band yet", "vo2") : tile("Cardio fitness", n3(vo.v), "VO2 max", voPct == null ? "" : `<div class="d ${red("vo2Change", voPct)}">${voPct >= 0 ? "▲" : "▼"} ${n3(voPct)}% in 30 days</div>`, "", "vo2", voPct != null && bad("vo2Change", voPct)));
+  const vo = A.vo2Trend(d => get(d, "vo2max"), today, addDays), voPct = vo?.pct ?? null;
+  $("runKpi").insertAdjacentHTML("beforeend", vo == null ? slot("Cardio fitness", "No estimate from the band yet", "vo2") : tile("Cardio fitness", n3(vo.v), "VO2 max", voPct == null ? "" : `<div class="d ${red("vo2Change", voPct)}">${voPct >= 0 ? "▲" : "▼"} ${n3(Math.abs(voPct))}% in 30 days</div>`, "", "vo2", voPct != null && bad("vo2Change", voPct)));
   const E = r => rf.runs.find(x => x.start === r.start);
   const sel = runs.find(r => r.start === selRun) || runs[0];
   $("runs").innerHTML = runs.length ? `<div class="row hd" style="grid-template-columns:80px 1fr 1fr 1fr 70px 70px"><span>Date</span><span>Distance</span><span>Time</span><span>Pace</span><span style="text-align:right">Avg HR</span><span style="text-align:right">Form</span></div>` +
@@ -196,6 +195,7 @@ function renderRuns() {
 }
 let gymLogApi = null, gymToken = 0;
 addEventListener("wx:ready", () => { if (days.length) render(); });   // the weather arrived: the Status report can use it
+addEventListener("runs:changed", () => { if (days.length) render(); });   // a run from the watch arrived: the report, the review and Weak Link use it too
 addEventListener("weight:change", () => renderGym());
 addEventListener("gymlog:change", () => {   // logged sets also make that day a gym day; refresh everything that depends on it
   const es = gymLogApi?.entries || []; A.gymLog.days = new Set(es.map(e => e.date)); A.gymLog.sets = {}; es.forEach(e => (A.gymLog.sets[e.date] = (A.gymLog.sets[e.date] || 0) + (e.sets || 1))); if (days.length) render();
@@ -207,16 +207,16 @@ function renderGym() {
   const g7 = A.gymDaysInWindow(byDate, today, 7, addDays), g7p = A.gymDaysInWindow(byDate, addDays(today, -7), 7, addDays);
   const hrs = a => (a.length ? sum(a.map(g => g.seconds)) / 3600 : gyms.length ? 0 : null), w28 = win(0, 28);
   $("gymKpi").innerHTML =
-    tile("Gym days", g7, "/ 7d", delta(g7, g7p, "", true, "vs prior 7 days"), "", "gymDays", g7 != null && g7 <= 3) +
+    tile("Gym days", g7, "/ 7d", delta(g7, g7p, "", true, "vs prior 7 days"), "", "gymDays", bad("gymDays7", g7)) +
     tile("Training time", hrs(win(0, 7)) == null ? null : n3(hrs(win(0, 7))), "h / 7d", delta(hrs(win(0, 7)), hrs(win(7, 14)), "h", true, "vs prior 7 days", 1), "", "gymTime") +
     tile("Average session", w28.length ? hm(mean(w28.map(g => g.seconds)) / 60) : null, "", `<div class="basis">last 4 weeks</div>`) +
     tile("Average heart rate", w28.length && mean(w28.map(g => g.avgHr)) != null ? Math.round(mean(w28.map(g => g.avgHr))) : null, "bpm", `<div class="basis">last 4 weeks</div>`);
   const mon = monday(today), wk = [...Array(12)].map((_, i) => addDays(mon, -7 * (11 - i)));
   $("gymWeeks").innerHTML = wk.slice().reverse().map(m => {
     const v = A.gymDaysInWeek(byDate, m, addDays), cur = m === mon, bad = v != null && !cur && red("workouts", v);
-    return `<div style="display:grid;grid-template-columns:70px 1fr 24px;gap:var(--s3);align-items:center;padding:5px 0;border-bottom:1px solid var(--line)"><span class="basis">${cur ? "This week" : dayLabel(m).replace(/^\w+, /, "")}</span><div style="position:relative;height:8px;border-radius:4px;background:var(--raised)">${v == null ? "" : `<i style="display:block;height:100%;width:${Math.min(100, v / 7 * 100)}%;border-radius:4px;background:var(--ink2)"></i>`}<b style="position:absolute;top:-3px;bottom:-3px;left:${5 / 7 * 100}%;width:1px;background:var(--tx3)"></b></div><span class="num ${bad || ""}" style="text-align:right">${v ?? "—"}</span></div>`;
+    return `<div style="display:grid;grid-template-columns:70px 1fr 24px;gap:var(--s3);align-items:center;padding:5px 0;border-bottom:1px solid var(--line)"><span class="basis">${cur ? "This week" : dayLabel(m).replace(/^\w+, /, "")}</span><div style="position:relative;height:8px;border-radius:4px;background:var(--raised)">${v == null ? "" : `<i style="display:block;height:100%;width:${Math.min(100, v / 7 * 100)}%;border-radius:4px;background:var(--ink2)"></i>`}<b style="position:absolute;top:-3px;bottom:-3px;left:${A.TARGET.gymPerWeek / 7 * 100}%;width:1px;background:var(--tx3)"></b></div><span class="num ${bad || ""}" style="text-align:right">${v ?? "—"}</span></div>`;
   }).join("");
-  $("gymNote").textContent = "The line marks 5 days, your goal is 5 to 6. The current week counts days so far.";
+  $("gymNote").textContent = "The line marks your goal, 6 days. The current week counts days so far.";
   const sel = gyms.find(g => g.start === selGym) || gyms[0], cols = "80px 1fr 1fr 1fr 1fr";
   $("gymRecent").innerHTML = gyms.length ? `<div class="row hd" style="grid-template-columns:${cols}"><span>Date</span><span>Time</span><span>Avg HR</span><span>Calories</span><span style="text-align:right">Zone min</span></div>` +
     gyms.slice(0, 10).map(g => `<div class="row num gymrow" data-start="${g.start}" style="grid-template-columns:${cols};cursor:pointer;${sel && g.start === sel.start ? "background:var(--raised)" : ""}"><span>${dayLabel(g.date).replace(/^\w+, /, "")}</span><span>${hm(g.seconds / 60)}</span><span>${g.avgHr ? g.avgHr + " bpm" : "—"}</span><span>${g.kcal ? Math.round(g.kcal) + " kcal" : "—"}</span><span style="text-align:right">${g.azm != null ? Math.round(g.azm) : "—"}</span></div>`).join("") + `<div class="basis" style="margin-top:var(--s2)">Click a workout to open it above.</div>`
@@ -231,7 +231,7 @@ function renderGym() {
   }).filter(l => l.last.date > addDays(today, -60)).sort((a, b) => b.last.date.localeCompare(a.last.date)).slice(0, 14);
   const lcols = "1fr 110px 80px 80px";
   $("gymLifts").innerHTML = lifts.length ? `<div class="row hd" style="grid-template-columns:${lcols}"><span>Lift</span><span>Last set</span><span style="text-align:right">Est. 1RM</span><span style="text-align:right">vs 4 wks</span></div>` + lifts.map(l => `<div class="row num" style="grid-template-columns:${lcols}"><span style="font-family:var(--sans)">${esc(l.name)}</span><span>${l.last.weight} lb × ${l.last.reps}</span><span style="text-align:right">${Math.round(l.now)} lb</span><span class="${l.change != null ? red("liftChange", l.change) : ""}" style="text-align:right">${l.change == null ? "—" : (l.change >= 0 ? "+" : "−") + n3(Math.abs(l.change)) + "%"}</span></div>`).join("") + `<div class="basis" style="margin-top:var(--s2)">Estimated 1RM = weight × (1 + reps ÷ 30). Change needs a set from 4 to 8 weeks ago.</div>`
-    : `<div class="basis" style="padding:var(--s4) 0">No sets logged yet. Log a set in the Gym log tab and progress per lift shows up here.</div>`;
+    : `<div class="basis" style="padding:var(--s4) 0">No sets logged yet. Log a set on the phone or the watch and progress per lift shows up here.</div>`;
   // strength journey: Legs, Push or Pull as one curve; tap a lift in the list for its own curve
   if (!GROUPS.includes(selGroup)) selGroup = GROUPS.find(g => ents.some(e => groupOf(e) === g)) || GROUPS[0];
   $("journeyChips").innerHTML = GROUPS.map(g => `<button type="button" class="gl-chip${g === selGroup ? " on" : ""}" data-g="${g}">${g}</button>`).join("");
@@ -248,11 +248,11 @@ function renderGym() {
   lastRun($("lastGym"), sel, null, { gym: true });
   if (sel) { const my = ++gymToken; (async () => { let hr = []; try { hr = DEMO ? demoGymHr(sel) : await loadRunHr(sel); } catch (e) { } if (my === gymToken) lastRun($("lastGym"), sel, hr, { gym: true }); })(); }
 }
-function weeksTile() {   // completed weeks in which you reached your gym goal (5 or more gym days). Active zone minutes are not used: lifting barely raises heart rate into the zones.
+function weeksTile() {   // completed weeks in which you reached your gym goal (6 or more gym days). Active zone minutes are not used: lifting barely raises heart rate into the zones.
   const mon = monday(today), weeks = [...Array(12)].map((_, i) => addDays(mon, -7 * (i + 1)));
   const res = weeks.map(w => A.gymDaysInWeek(byDate, w, addDays)).filter(v => v != null);
   const hit = res.filter(v => v >= A.TARGET.gymPerWeek).length;
-  return tile("Weeks on goal", res.length ? hit : null, res.length ? `of last ${res.length}` : "", `<div class="basis">${res.length ? "5+ gym days in a week" : "builds up as weeks finish"}</div>`, "", "weeksGoal", res.length >= 3 && bad("weeksOnGoal", hit, res.length));
+  return tile("Weeks on goal", res.length ? hit : null, res.length ? `of last ${res.length}` : "", `<div class="basis">${res.length ? "6+ gym days in a week" : "builds up as weeks finish"}</div>`, "", "weeksGoal", res.length >= 3 && bad("weeksOnGoal", hit, res.length));
 }
 function renderWeakLink(nights) {
   const recent = nights.slice(-14), sc = recent.map(A.nightScores).filter(Boolean), st = recent.map(A.nightStats).filter(Boolean), enough = st.length >= 5;
@@ -260,7 +260,7 @@ function renderWeakLink(nights) {
   const mon = monday(today), wk = i => addDays(mon, -7 * (i + 1));
   const gym = [0, 1, 2].map(i => A.gymDaysInWeek(byDate, wk(i), addDays)), gymAvg = gym.some(v => v != null) ? mean(gym) : null;
   const azmW = [0, 1, 2].map(i => sum([...Array(7)].map((_, j) => get(addDays(wk(i), j), "azm")))), azmAvg = azmW.some(v => v != null) ? mean(azmW) : null;
-  const rd = A.readiness(byDate, today, addDays), rf = A.runForm(days.flatMap(d => (d.workouts || []).filter(w => /RUN/i.test(w.type || "")))), pr = A.runProgress(rf);
+  const rd = A.readiness(byDate, today, addDays), rf = A.runForm(allRuns()), pr = A.runProgress(rf);
   const g = (v, unit, dec = 0) => (v == null ? null : v > -0.05 ? "00.0" : "−" + n3(v) + " " + unit);   // minus = short of goal, 0 = met
   const W = A.WEAK_WEIGHTS;
   weakLink($("weakLink"), [
@@ -280,7 +280,6 @@ async function status(errors = []) {
   if (needsId()) {   // the published copy has no config.js: the client ID is entered once per device and kept in this browser
     banner(""); const ab = document.querySelector("#advSync .advbody"); if (ab && !$("cidIn")) { $("refresh").hidden = true; ab.insertAdjacentHTML("beforeend", `<p class="basis">To use Google as a fallback, paste your OAuth client ID. It stays in this browser and is only sent to Google.</p><input id="cidIn" placeholder="1234-abc.apps.googleusercontent.com" style="width:100%;box-sizing:border-box;margin-bottom:8px;background:var(--surface);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px 10px"><button class="btn" id="cidSave">Save</button>`); }
     if ($("cidSave")) $("cidSave").onclick = () => { const v = $("cidIn").value.trim(); if (/\.apps\.googleusercontent\.com$/.test(v)) { try { localStorage.setItem("clientId", v); } catch {} location.reload(); } else $("cidIn").style.borderColor = "var(--worse)"; };
-    return;
   }
   if (DEMO) { $("device").textContent = "Google Fitbit Air (demo)"; $("synced").textContent = "Demo data, not yours"; $("signin").hidden = true; $("advSync").hidden = true; $("demoTag").hidden = false; banner(""); return; }
   const at = await getMeta("lastSyncedAt"), dev = await getMeta("device");
@@ -288,6 +287,7 @@ async function status(errors = []) {
   const ago = at ? (Date.now() - at) / 60000 : null;
   $("synced").textContent = at ? `Synced ${ago < 1 ? "just now" : ago < 90 ? Math.round(ago) + " min ago" : (ago / 60).toFixed(1) + " h ago"}` : "Never synced";
   $("signin").hidden = true;   // the banner carries the Sign in button
+  if (needsId()) return;   // no Google here: the phone sends the data, and the line above says how fresh it is
   if (errors.length) banner(`<span>●</span><span>Some data failed to load: ${esc(errors.join("; "))}. Showing cached data.</span><button class="btn" style="margin-left:auto" id="bRetry">Retry</button>`, "err");
   else if (signedOut && !days.length) banner(`<i class="dot"></i><b>Connect Google Health</b><span class="sub">read-only</span><button class="btn go" id="bSign">Sign in</button>`, "signin");
   else if (signedOut) banner("");   // saved data from the phone is the normal case now; Google sign-in lives under Advanced
@@ -297,13 +297,15 @@ async function status(errors = []) {
 }
 
 async function load() {
-  let rows = [];
-  if (!DEMO) { try { await healthPull(); } catch (e) { console.warn("health sync", e); } }   // another device may have synced more recently
+  const onLast = selNight < 0 || selNight >= days.filter(d => d.sleepStages?.length).length - 1; let rows = [];
+  if (!DEMO) runlog.pull();   // runs from the watch, through GitHub
+  if (!DEMO) { try { await healthPull(); } catch (e) { healthPullTrouble(e); } }   // another device may have synced more recently
   if (DEMO) rows = demoDays();
   else if ((await getMeta("schema")) === SCHEMA) rows = (await allDays()).sort((a, b) => a.date.localeCompare(b.date));   // an older cache is ignored and reloaded on the next sync
   // drop anything an older version stored in a shape this one can't read
   days = rows.map(r => ({ ...r, workouts: (r.workouts || []).filter(w => Number.isFinite(w.start) && Number.isFinite(w.offset)), sleepStages: Array.isArray(r.sleepStages) ? r.sleepStages.filter(x => Array.isArray(x) && x.length >= 3) : r.sleepStages }));
-  byDate = Object.fromEntries(days.map(d => [d.date, d])); today = ymd(new Date()); render();
+  byDate = Object.fromEntries(days.map(d => [d.date, d])); today = ymd(new Date()); if (onLast) selNight = -1;   // stay on the newest night when a newer one arrives
+  render();
 }
 
 async function refresh(interactive) {
@@ -312,7 +314,7 @@ async function refresh(interactive) {
   // while the saved token is still valid; once it has expired, one tap on Sign in is needed.
   try { if (!interactive && !hasToken()) throw new Error("sign-in needed"); await getToken({ interactive }); signedOut = false; }
   catch (e) { signedOut = true; }
-  if (!signedOut) { try { $("synced").textContent = "Syncing…"; const r = await sync(t => ($("synced").textContent = "Fetching " + t + "…")); errors = r.errors; healthPush().catch(e => console.warn("health sync", e)); } catch (e) { if (e.auth) signedOut = true; else { errors = ["sync: " + e.message]; console.error(e); } } }
+  if (!signedOut) { try { $("synced").textContent = "Syncing…"; const r = await sync(t => ($("synced").textContent = "Fetching " + t + "…")); errors = r.errors; healthPush().catch(healthTrouble); } catch (e) { if (e.auth) signedOut = true; else { errors = ["sync: " + e.message]; console.error(e); } } }
   busy = false;
   try { await load(); } catch (e) { errors.push("page: " + e.message); console.error(e); }
   await status(errors);
@@ -350,10 +352,17 @@ signedOut = !DEMO;
 try { await load(); } catch (e) { failures.push("page: " + e.message); showFailures(); console.error(e); }
 await status();
 if (!DEMO) {
-  const sync0 = async () => { if (!document.hidden && hasToken()) await refresh(false); };
+  // Without a Google sign-in (the normal case) the phone's copy on GitHub is checked instead, and the page redraws only if it is newer or the day has changed.
+  let checking = false;
+  const sync0 = async () => {
+    if (document.hidden || busy || checking) return; if (hasToken()) return refresh(false);
+    checking = true; let newer = false; try { newer = await healthPull(); } catch (e) { healthPullTrouble(e); }
+    try { if (newer || ymd(new Date()) !== today) await load(); else runlog.pull(); } catch (e) { console.error(e); }
+    checking = false; status();
+  };
   if (hasToken()) refresh(false);                             // a saved token is still valid: sync straight away
-  setInterval(sync0, 10 * 60 * 1000);                          // later syncs only while the token is valid (it lasts about an hour)
-  document.addEventListener("visibilitychange", async () => { if (document.hidden) return; const at = await getMeta("lastSyncedAt"); if (hasToken() && (!at || Date.now() - at > 5 * 60 * 1000)) await refresh(false); else status(); });
+  setInterval(sync0, 10 * 60 * 1000);                          // and every 10 minutes while the page is open
+  document.addEventListener("visibilitychange", async () => { if (document.hidden) return; const at = await getMeta("lastSyncedAt"); if (!hasToken() || !at || Date.now() - at > 5 * 60 * 1000) await sync0(); else status(); });
   setInterval(() => status(), 60 * 1000);
 }
 
@@ -392,12 +401,12 @@ function renderReview() {
 // What counts as new information for the Status report: last night's sleep, today's recovery numbers, and today's workouts.
 function reportSig(lastNight) {
   const T = byDate[today] || {}, r1 = v => (v == null ? null : Math.round(v * 10) / 10);
-  return { sleep: lastNight ? [lastNight.date, lastNight.sleepMin] : null, recovery: [r1(T.restingHr), r1(T.hrv), r1(T.breathing), r1(T.spo2), r1(T.skinTemp)], workouts: (T.workouts || []).map(w => w.start) };
+  return { sleep: lastNight ? [lastNight.date, lastNight.sleepMin] : null, recovery: [r1(T.restingHr), r1(T.hrv), r1(T.breathing), r1(T.spo2), r1(T.skinTemp)], workouts: [...days.flatMap(d => d.workouts || []).filter(w => A.isGym(w) && new Date(w.start + w.offset * 1000).toISOString().slice(0, 10) === today), ...allRuns().filter(r => r.date === today)].map(w => w.start) };
 }
 function renderMorning({ signs, rd, lb, sq, lastNight, sf, sfPrev, bed }) {
   const st = lastNight ? A.nightStats(lastNight) : null;
   const call = A.trainingCall({ rd, signs, lastQuality: sq?.score ?? null, lastTst: st?.tst ?? null, ratio: lb?.ratio ?? null });
-  const rep = buildReport({ byDate, days, today, addDays, signs, rd, lb, sq, lastNight, sf, sfPrev, bed, call, gymEntries: gymLogApi?.entries || [], wx: window.wxBrief || null, now: new Date() });
+  const rep = buildReport({ byDate, days, today, addDays, signs, rd, lb, sq, lastNight, sf, sfPrev, bed, call, gymEntries: gymLogApi?.entries || [], runs: allRuns(), wx: window.wxBrief || null, now: new Date() });
   // when did it last change, and why: stored so it survives a reload
   const sig = reportSig(lastNight); let state = null;
   try { state = JSON.parse(localStorage.getItem("report.state") || "null"); } catch {}
@@ -443,10 +452,10 @@ const last2 = k => { for (let i = 0; i < 4; i++) { const v = byDate[addDays(toda
 
 // What the Console is told with each question: a compact picture of the last two weeks, tonight's plan and the calendar. Type /context in the console to read it.
 window.__dashContext = () => {
-  const hm = min => (min == null ? null : `${Math.floor(min / 60)}h ${String(Math.round(min % 60)).padStart(2, "0")}m`), r1 = v => (v == null ? null : Math.round(v * 10) / 10), clock = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(Math.round(m % 60) % 60).padStart(2, "0")}`;
+  const dur = min => (min == null ? null : hm(min)), r1 = v => (v == null ? null : Math.round(v * 10) / 10);
   const nightsD = days.filter(d => d.sleepStages?.length), ln = nightsD[nightsD.length - 1], st = ln ? A.nightStats(ln) : null, sq = ln ? A.sleepQuality(ln, days) : null;
   const endD = [today, addDays(today, -1)].find(d => byDate[d]?.sleepMin != null) || addDays(today, -1), sf = A.shortfall7(byDate, endD, addDays), rd = A.readiness(byDate, today, addDays), signs = A.earlySigns(byDate, today, addDays);
-  const lastDays = [...Array(14)].map((_, i) => addDays(today, -13 + i)).map(d => { const r = byDate[d] || {}; return { date: d, plan: A.plannedFor(d), sleep: hm(r.sleepMin), restingHr: r.restingHr ?? null, hrvMs: r.hrv != null ? Math.round(r.hrv) : null, activeZoneMin: r.azm ?? null, workouts: (r.workouts || []).map(w => w.type).join(", ") || null }; });
+  const lastDays = [...Array(14)].map((_, i) => addDays(today, -13 + i)).map(d => { const r = byDate[d] || {}; return { date: d, plan: A.plannedFor(d), sleep: dur(r.sleepMin), restingHr: r.restingHr ?? null, hrvMs: r.hrv != null ? Math.round(r.hrv) : null, activeZoneMin: r.azm ?? null, workouts: (r.workouts || []).map(w => w.type).join(", ") || null }; });
   const gym = (gymLogApi?.entries || []).filter(e => e.date >= addDays(today, -14)).reduce((o, e) => { (o[e.date] ||= {})[e.exercise] = `${e.weight} lb x ${e.reps} x ${e.sets}`; return o; }, {});
   const now = new Date();
   return {

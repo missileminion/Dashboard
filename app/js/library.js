@@ -1,14 +1,14 @@
 // The command library: about 130 small commands for the console, in 14 groups. Every one reads your own data or does plain arithmetic; nothing leaves the page. Charts are dot-matrix (dots.js); a chart line is {node, text} and a link to a page is {buttons:[{label, go}]}.
 // buildLibrary(ctx) returns { cmds, meta }. meta drives help, Tab completion, "did you mean" and the blue highlighting of recognised commands.
 import { undoLast, CALPASTE_SPEC } from "./calpaste.js";
-import { esc, addDays, ymd, n3 } from "./util.js";
+import { esc, addDays, ymd, n3, hm } from "./util.js";
 import { PROGRAM, e1rm } from "./gymlog.js";
 import { sunPos } from "./sky.js";
 import { moonState } from "./moon.js";
 import { addMore } from "./library2.js";
 import { dotCols, dotHBars, dotStack, C } from "./dots.js";
 
-const pad = n => String(n).padStart(2, "0"), hmm = m => (m == null ? "—" : `${Math.floor(m / 60)}h ${pad(Math.round(m % 60) % 60)}m`);
+const pad = n => String(n).padStart(2, "0"), hmm = hm;
 const num = v => (v == null || Number.isNaN(v) ? null : +v), nn = a => a.filter(v => v != null && !Number.isNaN(v));
 const mean = a => { a = nn(a); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; };
 const sdev = a => { a = nn(a); if (a.length < 2) return null; const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); };
@@ -258,7 +258,7 @@ export function buildLibrary(c) {
   });
   def("gym", "gymdays", "gymdays [week | month]", "the days you logged lifting this week or month", async a => {
     const g = gymApi(), n = /month/i.test(a) ? 30 : 7, from = addDays(ymd(new Date()), -(n - 1)), ds = [...new Set(g.entries.filter(e => e.date >= from).map(e => e.date))].sort();
-    await print([`${ds.length} lifting days in the last ${n}${ds.length ? ": " + ds.map(dayName).join(", ") : ""}`, `goal ${n === 7 ? "5 to 6 a week" : "about 22 a month"}`], "tm-dim");
+    await print([`${ds.length} lifting days in the last ${n}${ds.length ? ": " + ds.map(dayName).join(", ") : ""}`, `goal ${n === 7 ? "6 a week" : "about 26 a month"}`], "tm-dim");
   });
   def("gym", "streak", "streak", "how many days in a row you have logged a set (today not yet counted until you log)", async () => {
     const g = gymApi(), set = new Set(g.entries.map(e => e.date)); let d = ymd(new Date()), n = 0; if (!set.has(d)) d = addDays(d, -1); while (set.has(d)) { n++; d = addDays(d, -1); }

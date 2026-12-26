@@ -7,7 +7,7 @@
 // actually in Health Connect so the owner can check which app writes the band's data on their phone.
 import { allDays, putDays, getMeta, setMeta } from "./db.js";
 import { SCHEMA } from "./sync.js";
-import { healthPush, nightHrPush } from "./cloud.js";
+import { healthPush, healthTrouble, nightTrouble, nightHrPush } from "./cloud.js";
 import { ymd, addDays } from "./util.js";
 import { loadProfile } from "./macros.js";
 
@@ -74,9 +74,14 @@ function exerciseRows(recs, rows) {
 }
 
 // ---- the sync: read everything since 2 days before the last read (first time: 200 days), merge, save, share ----
+// A re-read day replaces the saved one, so only whole days may be saved: the first day kept starts at local midnight, and the read
+// begins a day earlier so the night that ends that morning is complete. (Reading from a moment mid-day once turned nights into naps
+// and dropped morning workouts; "hcWhole" re-reads the last 30 days once to repair days saved that way.)
+const midnight = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
 export async function hcSync(onProgress = () => {}) {
   if ((await getMeta("schema")) !== SCHEMA) { await setMeta("lastSyncDate", null); await setMeta("schema", SCHEMA); }
-  const last = await getMeta("lastSyncDate"), end = Date.now(), start = last ? Date.parse(last) - 2 * 864e5 : end - 200 * 864e5, o = origins();
+  const last = await getMeta("lastSyncDate"), end = Date.now(), o = origins(), whole = await getMeta("hcWhole");
+  const from = last ? midnight(Math.min(Date.parse(last) - 2 * 864e5, whole ? Infinity : end - 30 * 864e5)) : null, start = from == null ? end - 200 * 864e5 : from - 864e5;
   const read = async type => { onProgress(type); return (await call("read", { type, start, end, origins: o })).records || []; };
   const rows = {}, errors = [], step = async (name, fn) => { try { await fn(); } catch (e) { errors.push(`${name}: ${e.message || e}`); console.error(name, e); } };
   let hrv = [];
@@ -98,13 +103,17 @@ export async function hcSync(onProgress = () => {}) {
     for (const z of azm) { const row = (rows[z.date] ||= { date: z.date }); row.azm = Math.round(z.fat + 2 * (z.cardio + z.peak)); row.zones = { FAT_BURN: z.fat, CARDIO: z.cardio, PEAK: z.peak }; }
   });
   const cached = Object.fromEntries((await allDays()).map(r => [r.date, r]));
-  const merged = Object.values(rows).map(r => ({ ...cached[r.date], ...r }));   // a re-read day replaces only the fields this read produced
+  const first = from == null ? "" : ymd(new Date(from));   // the day before it was only read for its evening
+  const merged = Object.values(rows).filter(r => r.date >= first).map(r => ({ ...cached[r.date], ...r }));   // a re-read day replaces only the fields this read produced
+  const moved = merged.filter(r => cached[r.date]?.sleepStart && r.sleepStart !== cached[r.date].sleepStart).map(r => r.date);   // a different night now: its saved heart-rate trace no longer fits
+  if (moved.length) { const sh = await getMeta("hrshared"); for (const d of moved) { await setMeta("hr:" + d, null); if (sh && !Array.isArray(sh)) delete sh[d]; } if (sh) await setMeta("hrshared", Array.isArray(sh) ? sh.filter(d => !moved.includes(d)) : sh); }
   await putDays(merged);
   if (!errors.length) await setMeta("lastSyncDate", new Date(end).toISOString());
+  if (!errors.some(e => /^(sleep|exercise|HRV|active)/.test(e))) await setMeta("hcWhole", 1);
   if (merged.length && errors.length < 9) {   // something was actually read: stamp it and share it (an all-failed read must not overwrite the web copy)
     await setMeta("lastSyncedAt", Date.now()); await setMeta("device", "Health Connect");
-    healthPush().catch(e => console.warn("health share", e));   // the web version reads this copy
-    shareNightHr().catch(e => console.warn("night hr share", e));
+    healthPush().catch(healthTrouble);   // the web version reads this copy
+    shareNightHr().catch(nightTrouble);
   }
   return { days: merged.length, errors };
 }

@@ -4,6 +4,7 @@
 import { haptic, detent } from "./haptic.js";
 import { runlog } from "./runlog.js";
 import { PROGRAM } from "./gymlog.js";
+import { loadProfile } from "./macros.js";
 import { gh, ghRead, ghWrite, ghMessage } from "./ghstore.js";
 import { syncwarn } from "./syncwarn.js";
 import { esc, ymd, addDays } from "./util.js";
@@ -63,7 +64,7 @@ export function initLiteGym(root, { demo = false, toast = () => {}, onChange = (
       const latest = {}; for (const e of entries) { const l = latest[e.exercise]; if (!l || e.date > l.date || (e.date === l.date && e.id > l.id)) latest[e.exercise] = e; }
       const out = new Map(Object.values(latest).map(e => [e.id, e])); entries.filter(e => e.date === today()).forEach(e => out.set(e.id, e));
       let paceTarget = 0; try { paceTarget = +localStorage.getItem("run.paceTarget") || 0; } catch {}   // seconds per km, 0 = off (set on the Body tab)
-      wcall("wearState", { json: JSON.stringify({ v: 1, unit, step, week: WEEK, program: PROGRAM, entries: [...out.values()], paceTarget }) }).catch(() => {});
+      wcall("wearState", { json: JSON.stringify({ v: 1, unit, step, week: WEEK, program: PROGRAM, entries: [...out.values()], paceTarget, hrMax: 220 - (loadProfile().age || 22) }) }).catch(() => {});
     }, 400);
   }
   async function wearDrain() {
@@ -72,7 +73,7 @@ export function initLiteGym(root, { demo = false, toast = () => {}, onChange = (
     let n = 0;
     for (const o of ops) {
       if (o.op === "add" && o.entry && !deleted.has(o.entry.id) && !entries.some(e => e.id === o.entry.id)) { entries.push(o.entry); n++; }
-      else if (o.op === "del" && entries.some(e => e.id === o.id)) { entries = entries.filter(e => e.id !== o.id); deleted.add(o.id); n++; }
+      else if (o.op === "del" && !deleted.has(o.id)) { deleted.add(o.id); entries = entries.filter(e => e.id !== o.id); n++; }   // kept even if its "add" has not arrived yet, so a set undone on the watch cannot come back
       else if (o.op === "run" && o.run) { if (runlog.add([o.run])) { toast(`Run from your watch: ${(o.run.distanceM / 1000).toFixed(2)} km`); dispatchEvent(new Event("runs:changed")); } }
     }
     if (n) { toast(`${n} ${n === 1 ? "change" : "changes"} from your watch`); changed(); }

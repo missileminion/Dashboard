@@ -2,9 +2,9 @@
 // fixed pointer of dots); four hours are in view, the hours marked round it in 24-hour time and turning with the clock, events sit on it as bands in their priority colour with their names along the curve, and it
 // fades out into both edges of the screen, so nothing is cut. Daylight hours are brighter than night ones (the sun's real times
 // for your city). Drag across it to move a second pointer through the day; let go and it returns to now.
-// Under it: what is on now or next, and the day budget (free, booked, daylight, load), from the same formulas as the web.
-import { budget, dayLoad, place, alt, glow, light, onDay, hoursOn, chipHTML, mins, hhmm, budgetHM as hm } from "./agenda.js";
-import { esc, addDays, ymd } from "./util.js";
+// Under it: what is on now or next, and the day budget (free, booked, daylight), from the same formulas as the web.
+import { budget, place, alt, glow, light, onDay, hoursOn, chipHTML, mins, hhmm, budgetHM as hm } from "./agenda.js";
+import { esc, addDays, ymd, clock } from "./util.js";
 import { dm } from "./dotfont.js";
 import { haptic } from "./haptic.js";
 
@@ -65,21 +65,21 @@ export function wirePath(root, focus, list, today) {
   const loc = place(), isToday = focus === today; let scrub = null, centre = 0;
   const first = list.filter(e => !e.allDay && onDay(e, focus)).sort((x, y) => x.s - y.s)[0];
   const paint = () => {
-    const now = isToday ? new Date() : null, m = scrub ?? (now ? mins(now) : 12 * 60), a = alt(focus, m, loc), [r, g, b] = glow(a);
+    const now = isToday ? new Date() : null, m = scrub ?? (now ? mins(now) : 12 * 60), a = alt(focus, m, loc), [r, g, b] = glow(a), show = matchMedia("(prefers-color-scheme: light)").matches ? Math.max(0, Math.min(1, (a + 4) / 8)) : 1;   // on the light page the night's dark glow is only a smudge: it fades out as the sun sets
     if (scrub == null) centre = now ? mins(now) : first ? Math.max(mins(first.s), 9 * 60) : 12 * 60;   // the dial only turns with the clock, never while you drag
     svg.innerHTML = dial(focus, list, centre, scrub, now ? mins(now) : null, loc);
-    { const t = scrub ?? (now ? mins(now) : centre); root.querySelector("#dpClock").innerHTML = dm(`${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(Math.round(t % 60)).padStart(2, "0")}`); }
-    box.style.setProperty("--glow", `rgba(${r},${g},${b},${scrub != null ? .7 : .5})`);
-    const dayEv = list.filter(e => !e.allDay && onDay(e, focus)), when = new Date(new Date(focus + "T00:00:00").getTime() + m * 6e4), B = budget(focus, list, m, loc), ld = dayLoad(focus, list);
+    { const t = scrub ?? (now ? mins(now) : centre); root.querySelector("#dpClock").innerHTML = dm(clock(t)); }
+    box.style.setProperty("--glow", `rgba(${r},${g},${b},${((scrub != null ? .7 : .5) * show).toFixed(2)})`);
+    const dayEv = list.filter(e => !e.allDay && onDay(e, focus)), when = new Date(new Date(focus + "T00:00:00").getTime() + m * 6e4), B = budget(focus, list, m, loc);
     let line;
     if (scrub != null) { const cur = dayEv.find(e => e.s <= when && e.e > when); line = `${light(focus, m, loc)} · sun ${a >= 0 ? "+" : "−"}${Math.abs(a).toFixed(0)}°<b>${cur ? esc(cur.title) : "Free"}</b>`; }
     else if (now) { const fut = dayEv.filter(e => e.e > now).sort((x, y) => x.s - y.s), c = fut.find(e => e.s <= now), nx = fut.find(e => e.s > now), mm = nx ? Math.round((nx.s - now) / 6e4) : 0;
       line = c ? `Now · until ${hhmm(c.e)}<b>${esc(c.title)}</b>` : nx ? `Next in ${mm >= 60 ? Math.floor(mm / 60) + "h " : ""}${mm % 60}m<b>${esc(nx.title)}</b>` : `Nothing more today<b>Free</b>`; }
     else line = `${new Date(focus + "T12:00:00").toLocaleDateString("en-US", { weekday: "long" })}<b>${dayEv.length} event${dayEv.length === 1 ? "" : "s"}${dayEv.length ? ` · ${hoursOn(list, focus).toFixed(1)} h` : ""}</b>`;
     cap.innerHTML = line;
-    const dl = B.dl == null ? "—" : B.dl > 0 ? hm(B.dl / 60) : B.dl < 0 ? "in " + hm(-B.dl / 60) : "over";
-    const st = (lb, v, red) => `<div><span>${lb}</span><b class="${red ? "bad" : ""}">${v}</b></div>`;
-    stats.innerHTML = st("Free", hm(B.freeLeft).toLowerCase()) + st("Booked", hm(B.bookedLeft).toLowerCase()) + st(B.dl != null && B.dl < 0 ? "Sunrise" : "Daylight", dl.toLowerCase()) + st("Load", ld.toFixed(1), ld >= 10);
+    const dl = B.dl == null ? "—" : B.dl > 0 ? hm(B.dl / 60) : B.dl < 0 ? hm(-B.dl / 60) : "over";
+    const st = (lb, v) => `<div><span>${lb}</span><b>${v}</b></div>`;
+    stats.innerHTML = st("Free", hm(B.freeLeft).toLowerCase()) + st("Booked", hm(B.bookedLeft).toLowerCase()) + st(B.dl != null && B.dl < 0 ? "Sunrise" : "Daylight", dl.toLowerCase());
   };
   // drag across the path to scrub (vertical swipes still scroll the page); a mouse just hovers
   const minuteAt = (x, y) => { const r = svg.getBoundingClientRect(), k = r.width / W, px = (x - r.left) / k, py = (y - r.top) / k;   // the angle of the finger seen from the arc's centre

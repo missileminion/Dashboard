@@ -2,6 +2,7 @@
 // Night, twilight, blue hour, a warm vivid dawn, brighter day, golden hour, dusk, all blended continuously.
 // Where you are is read once from the browser (it asks permission; rounded to ~10 km, kept only in this browser, never sent anywhere).
 // Without permission it falls back to a guess from your timezone. Add ?sun=06:15 to the address to preview another time of day.
+import { clock } from "./util.js";
 const PHONE = "(max-width:700px), (pointer:coarse) and (hover:none) and (max-width:1100px)";
 const rad = Math.PI / 180, hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const lerp = (a, b, t) => a + (b - a) * t, smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -40,7 +41,7 @@ const lighten = (c, bgL, target) => {
 const rgbHex = c => "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
 
 /* sunrise and sunset for a calendar day from the same formula: where the altitude crosses zero */
-function sunTimes(day, lat, lon) {
+export function sunTimes(day, lat, lon) {
   const t0 = new Date(day); t0.setHours(0, 0, 0, 0); const at = m => sunPos(new Date(t0.getTime() + m * 6e4), lat, lon).alt;
   let rise = null, set = null;
   for (let m = 0; m < 1440; m += 5) { const a = at(m) + .833, b = at(m + 5) + .833; if (a < 0 && b >= 0 && rise == null) rise = m + 5 * (-a / (b - a)); if (a >= 0 && b < 0 && set == null) set = m + 5 * (a / (a - b)); }
@@ -70,7 +71,7 @@ const parse = v => {
 const css = c => `rgba(${c.slice(0, 3).map(Math.round).join(",")},${+c[3].toFixed(3)})`;
 
 /* ---------- place ---------- */
-function place() {
+export function place() {
   try { const s = JSON.parse(localStorage.getItem("sky.loc")); if (s) return s; } catch {}
   const y = new Date().getFullYear(), off = -Math.max(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset()) / 60;   // fallback: longitude from the clock's standard-time offset (daylight saving ignored), a mid-latitude guess
   return { lat: 38, lon: off * 15, src: "timezone" };
@@ -108,7 +109,7 @@ export function initSky({ demo = false } = {}) {
     const k = Math.min(2.4, 1 + 7 * bgL);   // hairlines, grid and card edges are white at low alpha: strengthen them as the backdrop brightens
     for (const n of ["--line", "--edge", "--hair", "--soft", "--grid", "--grid-minor", "--hi"]) { const c = parse(P.dark[n] || ""); if (c) set(n, css([c[0], c[1], c[2], Math.min(.5, c[3] * k)])); }
     document.documentElement.style.colorScheme = "dark";
-    const st = sunTimes(d, lat, lon), hm = m => m == null ? "–" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(Math.round(m % 60)).padStart(2, "0")}`;
+    const st = sunTimes(d, lat, lon), hm = m => m == null ? "–" : clock(m);
     if (bar) bar.update(d, st, alt);
     window.sky = { alt: +alt.toFixed(1), rising, sunrise: hm(st.rise), sunset: hm(st.set), src: place().src };
   }

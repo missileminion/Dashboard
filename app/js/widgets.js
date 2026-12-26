@@ -1,7 +1,7 @@
 import { $, esc, hm, pad, dayLabel, addDays, mmss, n3 } from "./util.js";
 import { niceTicks, plotFade } from "./charts.js";
-import { red } from "./standards.js";
-import { heartRateRecovery, WEAK_WEIGHTS, DAILY_CUT } from "./analytics.js";
+import { bad, red } from "./standards.js";
+import { heartRateRecovery, WEAK_WEIGHTS } from "./analytics.js";
 import { tri, TRI_FILL, TRI_BAR, nightScores, sleepQuality, TARGET } from "./analytics.js";
 
 const pct = s => (s == null ? "no data" : Math.round(s * 100) + "%");
@@ -66,13 +66,13 @@ export function yearRing(el, scoreFn, today) {
     for (let d = 1; d <= n; d++) {
       const k = d - 1, col = Math.floor(k / ROWS), row = k % ROWS, gx = (col - (COLS - 1) / 2) * P, gy = (row - (ROWS - 1) / 2) * P;
       const x = cx + gx * tx + gy * ux, y = cy + gx * ty + gy * uy;
-      const date = `${year}-${pad(m + 1)}-${pad(d)}`, future = date > today, sc = future ? null : scoreFn(date), t = sc == null ? "none" : sc >= DAILY_CUT ? "good" : "bad", isToday = date === today;
+      const date = `${year}-${pad(m + 1)}-${pad(d)}`, future = date > today, sc = future ? null : scoreFn(date), t = sc == null ? "none" : bad("dailyScore", sc * 100) ? "bad" : "good", isToday = date === today;
       if (sc != null) known.push(sc);
       s += `<rect x="${-SZ / 2}" y="${-SZ / 2}" width="${SZ}" height="${SZ}" rx="1.2" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${deg})" fill="${future ? "var(--future)" : TRI_FILL[t]}"${isToday ? ' stroke="#fff" stroke-width="1.2"' : t === "none" && !future ? ' stroke="var(--none-bd)" stroke-width=".9"' : ""}><title>${date}: ${future ? "upcoming" : sc == null ? "no score" : Math.round(sc * 100)}</title></rect>`;
     }
   }
   const avgS = known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
-  s += `<text x="${C}" y="${C - 6}" font-size="13" text-anchor="middle" fill="var(--tx2)">${year}</text><text x="${C}" y="${C + 22}" font-size="30" font-weight="600" text-anchor="middle" fill="${avgS == null ? "var(--tx3)" : avgS < DAILY_CUT ? "var(--worse)" : "var(--tx)"}" font-family="ui-monospace,Menlo,monospace">${avgS == null ? "—" : Math.round(avgS * 100)}</text></svg>`;
+  s += `<text x="${C}" y="${C - 6}" font-size="13" text-anchor="middle" fill="var(--tx2)">${year}</text><text x="${C}" y="${C + 22}" font-size="30" font-weight="600" text-anchor="middle" fill="${avgS == null ? "var(--tx3)" : bad("dailyScore", avgS * 100) ? "var(--worse)" : "var(--tx)"}" font-family="ui-monospace,Menlo,monospace">${avgS == null ? "—" : Math.round(avgS * 100)}</text></svg>`;
   el.innerHTML = s + `<div class="basis" style="display:flex;align-items:center;gap:var(--s3);margin-top:var(--s3)"><span class="sw" style="background:var(--bad)"></span>Bad day<span class="sw" style="background:var(--good)"></span>Good day<span class="sw" style="background:var(--none);border:1px solid var(--none-bd)"></span>No data</div>`;
 }
 
@@ -126,7 +126,7 @@ export function lastRun(el, run, hr, { gym = false } = {}) {
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s3);margin:var(--s3) 0">${stat("Pace", run.paceSecPerKm ? mmss(run.paceSecPerKm) + " /km" : "—")}${stat("Time", run.seconds ? mmss(run.seconds) : "—")}${stat("Avg heart rate", run.avgHr ? run.avgHr + " bpm" : "—")}${stat("Recovery, 1 min", hrr ? "−" + Math.round(hrr.drop) + " bpm" : "—", hrr ? red("hrr", hrr.drop) : "")}</div>`}
     ${run.route?.length > 3 ? `<div class="basis">Route</div>${routeDots(run.route)}` : ""}
     <div class="basis">Heart rate</div>${trace}
-    ${zs ? `<div class="basis" style="margin-top:var(--s3)">Heart-rate zones${run.kcal ? ` · ${run.kcal} kcal` : ""}</div><div class="zbars">${zs.map(([n, v]) => `<div><i style="height:${Math.max(3, v / zmax * 46)}px"></i><span>${n}</span><b class="num">${Math.round(v / 60)}m</b></div>`).join("")}</div>` : ``}`;
+    ${zs ? `<div class="basis" style="margin-top:var(--s3)">Heart-rate zones${run.kcal ? ` · ${Math.round(run.kcal)} kcal` : ""}</div><div class="zbars">${zs.map(([n, v]) => `<div><i style="height:${Math.max(3, v / zmax * 46)}px"></i><span>${n}</span><b class="num">${Math.round(v / 60)}m</b></div>`).join("")}</div>` : ``}`;
 }
 
 // ---------- Night Flow: smooth curve that stays inside the stage Fitbit assigned ----------
@@ -157,7 +157,7 @@ const nfClock = (sec, off) => { const s = (((sec + off) % 86400) + 86400) % 8640
 const nfClockS = (sec, off) => { const s = (((sec + off) % 86400) + 86400) % 86400; return `${p2(Math.floor(s / 3600))}:${p2(Math.floor(s % 3600 / 60))}:${p2(Math.floor(s % 60))}`; };
 const runsOf = stage => { const r = []; let a = 0; for (let i = 1; i <= stage.length; i++) if (i === stage.length || stage[i] !== stage[i - 1]) { r.push([stage[a], a, i]); a = i; } return r; };
 const place = (tipEl, frac, html) => { tipEl.innerHTML = html; tipEl.style.display = "block"; tipEl.style.left = `calc(${frac * 100}% ${frac > .72 ? "- 210px" : "+ 14px"})`; tipEl.style.top = "46px"; };
-const minsOf = stage => Object.fromEntries(BANDS.map(k => [k, stage.filter(v => v === k).length / 2])), fmDur = m => `${Math.floor(m / 60)}h ${p2(Math.round(m % 60))}m`;
+const minsOf = stage => Object.fromEntries(BANDS.map(k => [k, stage.filter(v => v === k).length / 2])), fmDur = hm;
 
 // Geometry shared by the styles: x for each 30 s record, the band each stage owns, and one smooth path (bounded inside each band).
 function buildFlow(flow, g) {

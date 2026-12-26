@@ -2,7 +2,7 @@
 // Scores are 0..1 "closeness to ideal" (1 = ideal) so every widget can colour them red (0) to white (1).
 import { mean, nn, sd } from "./util.js";
 
-export const TARGET = { needMin: 460, idealMin: 490, wakeMin: 390, gymPerWeek: 5, referenceSleepMin: 480 }; // need 7 h 40 m, ideal 8 h 10 m, wake 06:30, gym 5-6 days
+export const TARGET = { needMin: 460, idealMin: 490, wakeMin: 390, gymPerWeek: 6, referenceSleepMin: 480 }; // need 7 h 40 m, ideal 8 h 10 m, wake 06:30, gym 6 days
 export const GYM_TYPES = ["WEIGHTLIFTING", "STRENGTH_TRAINING", "WORKOUT"];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const median = a => { a = nn(a).sort((x, y) => x - y); if (!a.length) return null; const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
@@ -290,7 +290,7 @@ export function ewState(valOf, endDate, addDays, span = 150, tau = BASELINE_TAU_
 export function readiness(byDate, today, addDays) {
   const X = d => { const h = byDate[d]?.hrvNight; return h > 0 ? Math.log(h) : null; };
   const recent = [0, 1, 2].map(i => X(addDays(today, -i))).filter(v => v != null);
-  const base = ewState(X, addDays(today, -1), addDays);   // baseline through last night: exponentially weighted, time constant 14 days
+  const base = ewState(X, addDays(today, -3), addDays);   // the nights before those three, so they are not compared with themselves: exponentially weighted, time constant 14 days
   if (recent.length < 2 || !base || base.n < 14) return { z: null, status: "Needs 2 of the last 3 nights and 14 earlier nights", nights: recent.length, base: base?.n ?? 0 };
   if (!base.sd) return { z: null, status: "Baseline has no spread yet", nights: recent.length, base: base.n };
   const z = (mean(recent) - base.mean) / base.sd;
@@ -365,9 +365,8 @@ export const WEAK_WEIGHTS = { readiness: .22, duration: .20, gym: .16, active: .
 // Same weights as Weak Link, minus running form (too sparse for a daily number). Needs at least half the weight to have data.
 //   duration, continuity, wake time : the night that ended this morning
 //   readiness                       : last 3 nights of HRV against your exponential baseline
-//   gym                             : workouts in the 7 days up to today / 5   (a rest day doesn't cost points)
+//   gym                             : workouts in the 7 days up to today / 6   (a rest day doesn't cost points)
 //   active minutes                  : active zone minutes in the 7 days up to today / 150
-export const DAILY_CUT = 0.7;   // Year Ring: a day is good at 70 or above, bad below. No in-between.
 export const DAILY_WEIGHTS = { duration: WEAK_WEIGHTS.duration, readiness: WEAK_WEIGHTS.readiness, gym: WEAK_WEIGHTS.gym, active: WEAK_WEIGHTS.active, continuity: WEAK_WEIGHTS.continuity, wake: WEAK_WEIGHTS.wake };
 export function dailyScore(byDate, date, addDays, azmOf) {
   const t = {}, row = byDate[date], ns = row ? nightScores(row) : null;
@@ -383,3 +382,14 @@ export function dailyScore(byDate, date, addDays, azmOf) {
   if (w / total < 0.5) return null;
   return { score: 100 * acc / w, terms: t, coverage: w / total };
 }
+
+// Cardio fitness now and its change in 30 days (percent), for the web and the phone: the newest estimate of the last 60 days against
+// the mean of the estimates 24 to 35 days before it (the band does not write one every day). pct is null when there is nothing to compare.
+export function vo2Trend(get, today, addDays) {
+  let d = today, v = null; for (let i = 0; i < 60; i++) { v = get(d); if (v != null) break; d = addDays(d, -1); }
+  if (v == null) return null;
+  const old = []; for (let k = 24; k <= 35; k++) { const x = get(addDays(d, -k)); if (x != null) old.push(x); }
+  return { d, v, pct: old.length ? 100 * (v / (old.reduce((a, b) => a + b, 0) / old.length) - 1) : null };
+}
+// The newest night, or null when it is older than yesterday: a stale night must not steer today's call or be described as last night.
+export const recentNight = (night, today, addDays) => (night && night.date >= addDays(today, -1) ? night : null);

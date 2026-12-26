@@ -35,7 +35,7 @@ export const runlog = {
   get runs() { return runs; },
   async pull() {   // newest from GitHub; sends ours if GitHub is missing any
     if (!gh.on) return runs;
-    try { const r = await ghRead(PATH); sha = r?.sha ?? null; const rem = r ? JSON.parse(r.text) : { runs: [], deleted: [] }; if (merge(rem)) persist(); if (behind(rem)) push(); } catch {}
+    try { const r = await ghRead(PATH); sha = r?.sha ?? null; const rem = r ? JSON.parse(r.text) : { runs: [], deleted: [] }; if (merge(rem)) { persist(); dispatchEvent(new Event("runs:changed")); } if (behind(rem)) push(); } catch {}
     return runs;
   },
   add(list) {   // runs from the watch

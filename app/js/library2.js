@@ -1,6 +1,7 @@
 // More console commands (calendar editing, task editing, health reviews, gym extras, reminders, everyday calculators and text tools).
 // addMore(X) registers them through the same def() as library.js, so help, Tab completion, suggestions and blue highlighting pick them up with no extra wiring.
 import { e1rm } from "./gymlog.js";
+import { clock as clockStr } from "./util.js";
 import { gh, ghRead, ghWrite, ghMessage } from "./ghstore.js";
 import { loadProfile, saveProfile, targets, adjustAdvice, findFood, usdaFood, gramsFor, macrosOf, bmr, tdee } from "./macros.js";
 
@@ -158,7 +159,6 @@ export function addMore(X) {
     await print([`YESTERDAY  ${new Date(d + "T12:00").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}`, `  sleep ${hmm(x.sleepMin)}   resting HR ${x.restingHr ?? "—"}   HRV ${x.hrv ?? "—"}`, `  steps ${x.steps != null ? thou(x.steps) : "—"}   active zone ${x.azm ?? "—"} min`, ...((x.workouts || []).map(w => `  ${w.type}${w.distanceM ? ` ${(w.distanceM / 1000).toFixed(2)} km` : ""}`))], "tm-dim");
   });
   const clockMin = iso => { if (!iso) return null; const d = new Date(iso); let m = minOf(d); if (m < 12 * 60) m += 1440; return m; };
-  const clockStr = m => `${pad(Math.floor(m / 60) % 24)}:${pad(Math.round(m % 60) % 60)}`;
   def("body", "regularity consistency", "regularity [days]", "how regular your bedtime and wake time are (lower spread is better)", async a => {
     const h = H(), n = Math.min(60, +(nums(a)[0] || 14)), bed = [], wake = [];
     for (let i = 0; i < n; i++) { const x = h.byDate[h.addDays(h.today, -i)]; if (x && x.sleepStart) { bed.push(clockMin(x.sleepStart)); const w = new Date(x.sleepEnd); wake.push(minOf(w)); } }

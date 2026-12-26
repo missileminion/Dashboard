@@ -222,7 +222,7 @@ body.theme-glass{--t-work:#9DB8FF;--t-brk:#7EE8C0;--t-extra:#FFC46B;--t-over:#FF
   .bar .seg.tabs .ti{display:block;width:22px;height:22px}
   .bar .seg.tabs button.on{background:rgba(255,255,255,.12);color:var(--tx);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
   .bar .seg.tabs button.on .ti{color:#ffd9a0}
-  .bar h1{display:none}
+  .barfill{display:none}
   .bar .meta{flex:1;font-size:11.5px;min-width:0}
   .demo{font-size:10px;padding:2px 6px}
   .btn,.seg button{min-height:40px}
@@ -449,7 +449,7 @@ body{overflow-x:hidden;max-width:100%}
 .ag-dtop{display:flex;gap:8px;align-items:center;font:11px var(--mono);letter-spacing:.06em} .ag-dtop .ag-time{color:#c9cdda} .ag-dd{color:#7a7f90;border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:1px 8px;font-size:9.5px} .ag-edit{margin-left:auto;background:none;border:1px solid rgba(255,255,255,.22);color:#fff;border-radius:999px;padding:3px 11px;font:600 9.5px var(--mono);letter-spacing:.1em;cursor:pointer} .ag-edit:hover{background:rgba(255,255,255,.1)}
 .ag-dt{font:600 17px/1.3 var(--sans);margin:6px 0 2px;color:#fff} .ag-dl{font-size:13px;color:#aab0c2} .ag-dn{font-size:12.5px;color:#8c91a3;margin-top:5px;line-height:1.5;white-space:pre-line} .ag-dc{display:flex;align-items:center;gap:7px;font:10px var(--mono);letter-spacing:.08em;color:#7a7f90;margin-top:7px;text-transform:uppercase} .ag-dc i{width:7px;height:7px;border-radius:50%}
 .ag-det.past{opacity:.55} .ag-det.heavy .ag-dt{color:#ff6068}
-.ag-info{display:flex;flex-direction:column;gap:12px;padding:2px 2px} .ag-info .ag-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.ag-info{display:flex;flex-direction:column;gap:12px;padding:2px 2px} .ag-info .ag-stats{grid-template-columns:repeat(3,minmax(0,1fr))!important}
 
 /* ---------- path at three quarters of the page; the tasks card grows left over the path and down; original type size on the path ---------- */
 .ag-main{grid-template-columns:minmax(0,3fr) minmax(300px,1fr)!important}

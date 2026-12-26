@@ -16,6 +16,7 @@ const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
 
 import { PROGRAM } from "./gymlog.js";
 import { esc } from "./util.js";
+import { bad } from "./standards.js";
 export const GROUPS = Object.keys(PROGRAM);   // Legs, Push, Pull
 const LIFT_GROUP = {}; GROUPS.forEach(g => PROGRAM[g].forEach(([n]) => (LIFT_GROUP[n] = g)));
 export const groupOf = e => (GROUPS.includes(e.day) ? e.day : LIFT_GROUP[e.exercise] || null);
@@ -95,7 +96,7 @@ export function journeyHTML(m, body) {
   s += "</svg>";
   if (G) {
     const gain = m.nowE - 100, proj12 = proj(m.tNow + 84), pct12 = proj12 - m.nowE, fmt = v => (Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v)));
-    const rows = m.lifts.map(l => { const bad = l.vs4 != null && l.vs4 <= 0, sg = v => (v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(v) + "%"); return `<div class="row num jr-lift" data-n="${esc(l.name)}" role="button" tabindex="0" style="grid-template-columns:1fr 70px 70px 80px;cursor:pointer"><span>${esc(l.name)}</span><span style="text-align:right">${Math.round(l.cur)} lb</span><span style="text-align:right">${sg(l.sinceStart)}</span><span style="text-align:right;${bad ? "color:var(--worse)" : ""}">${sg(l.vs4)}</span></div>`; }).join("");
+    const rows = m.lifts.map(l => { const isBad = bad("liftChange", l.vs4), sg = v => (v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(v) + "%"); return `<div class="row num jr-lift" data-n="${esc(l.name)}" role="button" tabindex="0" style="grid-template-columns:1fr 70px 70px 80px;cursor:pointer"><span>${esc(l.name)}</span><span style="text-align:right">${Math.round(l.cur)} lb</span><span style="text-align:right">${sg(l.sinceStart)}</span><span style="text-align:right;${isBad ? "color:var(--worse)" : ""}">${sg(l.vs4)}</span></div>`; }).join("");
     return `<div class="jr-body" style="margin:0 0 var(--s3)">${m.name} strength is <b>${gain >= 0 ? "up " + fmt(gain) : "down " + fmt(gain)}%</b> since you started logging it, across ${m.nLifts} lift${m.nLifts > 1 ? "s" : ""}.</div>
     <div class="jr-chart">${s}</div>
     <div class="wx-leg"><span><i style="background:var(--tx)"></i>Group strength (100 = where you started)</span><span><i style="background:#ffc060"></i>Fitted curve</span><span><i style="background:#ffc060;opacity:.6"></i>Next 12 weeks</span><span><i style="background:var(--tx3)"></i>1% a week, compounding</span></div>
@@ -116,5 +117,5 @@ export function journeyHTML(m, body) {
       <div><div class="basis">Add weight</div><div class="num jr-big">+${m.step} lb<small> ${every}</small></div><div class="basis">at about ${m.reps} reps. Add it when you hit the top of the rep range on every set</div></div>
       <div><div class="basis">In 12 weeks</div><div class="num jr-big">${m.plateau ? "—" : "~" + Math.round(proj(m.tNow + 84)) + " lb"}<small> est. 1RM</small></div><div class="basis">${m.plateau ? "" : `${pct12 >= 0 ? "+" : ""}${fmt1(pct12)}% on the curve, against +${fmt1(ideal12)}% at 1% a week`}</div></div>
     </div>
-    ${body.kg ? `<div class="basis jr-body">At ${PROFILE.heightCm} cm and ${body.kg.toFixed(1)} kg, your estimated one-rep max on this lift is about <b>${(m.fit(m.tNow) / 2.2046 / body.kg).toFixed(2)}x your body weight</b>. That ratio is a fair way to compare lifts and to see strength rising faster than weight. Log your weight on the Gym log page to keep it current.</div>` : `<div class="basis jr-body">Log your body weight on the Gym log page and this shows your estimated one-rep max as a multiple of it.</div>`}`;
+    ${body.kg ? `<div class="basis jr-body">At ${PROFILE.heightCm} cm and ${body.kg.toFixed(1)} kg, your estimated one-rep max on this lift is about <b>${(m.fit(m.tNow) / 2.2046 / body.kg).toFixed(2)}x your body weight</b>. That ratio is a fair way to compare lifts and to see strength rising faster than weight. Log your weight on the phone (Health → Body) to keep it current.</div>` : `<div class="basis jr-body">Log your body weight on the phone (Health → Body) and this shows your estimated one-rep max as a multiple of it.</div>`}`;
 }

@@ -3,9 +3,9 @@
 // Today holds what you act on today (the call, readiness, bedtime, what's next); Health holds the detail; nothing repeats.
 // Sync: everything goes through the same GitHub repos and calendar bridge as the web version, so both see the same data.
 import { getToken, hasToken } from "./auth.js";
-import { healthPull, healthPush } from "./cloud.js";
+import { healthPull, healthPush, healthTrouble, healthPullTrouble } from "./cloud.js";
 import { sync, allDays, getMeta, SCHEMA, loadSleepHr } from "./sync.js";
-import { mean, sum, sd, ymd, addDays, hm, pad, dayLabel, esc, n3 } from "./util.js";
+import { mean, sum, sd, ymd, addDays, hm, mmss, clock, dayLabel, esc, n3 } from "./util.js";
 import * as A from "./analytics.js";
 import { bad, red } from "./standards.js";
 import { INFO } from "./info.js";
@@ -21,7 +21,7 @@ import { line, vital } from "./charts.js";
 import { gh } from "./ghstore.js";
 import { initLiteGym } from "./litegym.js";
 import { initNotes } from "./litenotes.js";
-import { alt as sunAlt, place as sunPlace } from "./agenda.js";
+import { sunTimes, place as sunPlace } from "./agenda.js";
 import { initPlan, agenda, evRow } from "./liteplan.js";
 import { initTempo } from "./litetempo.js";
 import { initSettings } from "./litesettings.js";
@@ -31,13 +31,12 @@ import { isNative, hcStatus, hcConnect, hcInstall, hcSync, hcNightHr, hcOrigins,
 const DEMO = location.port === "8082" || new URLSearchParams(location.search).has("demo");
 if (DEMO) A.gymTracking.start = "2000-01-01";
 const $ = id => document.getElementById(id);
-let days = [], byDate = {}, today = ymd(new Date()), nightIdx = -1, busy = false, signedOut = !DEMO, busyText = "", hsub = "sleep", hc = null, M = null;
+let days = [], byDate = {}, today = ymd(new Date()), nightIdx = -1, busy = false, signedOut = !DEMO, busyText = "", hsub = "sleep", hc = null, hcBad = "", M = null;
 
 // ---- data access (same conventions as main.js) ----
 const get = (d, k) => { const r = byDate[d]; if (!r) return null; if (k === "azm") return r.azm ?? (r.restingHr != null || r.hrv != null || r.sleepMin != null ? 0 : null); return r[k] ?? null; };
 const series = (k, n, end = today) => [...Array(n)].map((_, i) => { const d = addDays(end, -(n - 1 - i)); return { d, v: get(d, k) }; });
 const win = (k, n, back = 0) => series(k, n, addDays(today, -back)).map(x => x.v);
-const clock = m => { const r = Math.round(((m % 1440) + 1440) % 1440) % 1440; return `${pad(Math.floor(r / 60))}:${pad(r % 60)}`; };
 const monday = d => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return ymd(x); };
 const try_ = (fn, dflt = null) => { try { return fn(); } catch (e) { console.error(e); return dflt; } };
 const ib = k => (k && INFO[k] ? `<button class="i" type="button" data-i="${k}" aria-label="More information">i</button>` : "");
@@ -57,7 +56,8 @@ function model() {
   m.sq = m.last ? try_(() => A.sleepQuality(m.last, days)) : null;
   m.st = m.last ? try_(() => A.nightStats(m.last)) : null;
   m.signs = try_(() => A.earlySigns(byDate, today, addDays), { composite: null, status: "Insufficient data" });
-  m.call = try_(() => A.trainingCall({ rd: m.rd, signs: m.signs, lastQuality: m.sq?.score ?? null, lastTst: m.st?.tst ?? null, ratio: m.lb?.ratio ?? null }));
+  const fresh = A.recentNight(m.last, today, addDays);   // an old night does not steer today
+  m.call = try_(() => A.trainingCall({ rd: m.rd, signs: m.signs, lastQuality: fresh ? m.sq?.score ?? null : null, lastTst: fresh ? m.st?.tst ?? null : null, ratio: m.lb?.ratio ?? null }));
   return m;
 }
 
@@ -98,9 +98,9 @@ function faceState() {
   if (!isNative || DEMO) return; clearTimeout(faceT);
   faceT = setTimeout(() => { try {
     const m = M || {}, c = m.call?.call, rz = m.rd?.z, bed = m.bed?.minutes, w = jget("lite.wx"), loc = sunPlace();
-    let rise = null, set = null; for (let k = 0; k < 1440; k += 5) { const a = sunAlt(today, k, loc), b = sunAlt(today, k + 5, loc); if (a < 0 && b >= 0 && rise == null) rise = k + 5; if (a >= 0 && b < 0) set = k + 5; }
+    const { rise, set } = sunTimes(today, loc);
     const now = new Date(), evs = [...agenda.on(today), ...agenda.on(addDays(today, 1))].filter(e => !e.allDay && !e.done && e.e > now).slice(0, 12).map(e => ({ s: +e.s, e: +e.e, t: e.title }));
-    const json = JSON.stringify({ v: 1, at: Date.now(), call: c ? c.toUpperCase() : "", readiness: rz == null ? "" : sigma(rz).replace("−", "-"), bedBy: bed == null ? "" : clock(bed), wake: "06:30",
+    const json = JSON.stringify({ v: 1, at: Date.now(), call: c ? c.toUpperCase() : "", readiness: rz == null ? "" : sigma(rz).replace("−", "-"), bedBy: bed == null ? "" : clock(bed), wake: clock(A.TARGET.wakeMin),
       weather: w?.d?.now == null ? "" : Math.round(w.d.now) + "°", place: (w?.name || "").toUpperCase(), sunrise: rise == null ? "" : clock(rise), sunset: set == null ? "" : clock(set), events: evs });
     const C = window.Capacitor, P = C.Plugins?.HealthConnect; (P?.wearPut ? P.wearPut({ path: "/face/state", json }) : C.nativePromise("HealthConnect", "wearPut", { path: "/face/state", json })).catch(() => {});
   } catch (e) { console.warn("watch face data", e); } }, 600);
@@ -137,6 +137,7 @@ function renderHealth() {
   el.innerHTML = `<div class="stickw"><div class="seg" id="hSeg"><button type="button" data-h="sleep" class="${hsub === "sleep" ? "on" : ""}">Sleep</button><button type="button" data-h="body" class="${hsub === "body" ? "on" : ""}">Body</button></div></div><div id="hBody"></div>`;
   (hsub === "body" ? renderBody : renderSleep)($("hBody"));
 }
+let drinksOpen = false, drinksErr = "";   // folded every time you come to Health; a sync failure still shows on the folded row
 let hrToken = 0;
 async function nightHr(n) {
   if (DEMO) return demoSleepHr(n);
@@ -180,7 +181,7 @@ function vitalRow(k, name, unit, dec) {   // the original vital row: latest valu
   const base = series(k, 31, addDays(l.d, -1)).map(x => x.v), mu = mean(base), s = sd(base);
   return vital(name, l.v, unit, s == null ? null : [mu - s, mu + s], dec, l.d === today ? "" : ` · from ${dayLabel(l.d)}`);
 }
-const pace = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const pace = mmss;
 function runsHTML() {
   const runs = mergedRuns(days.flatMap(d => (d.workouts || []).filter(w => /RUN/i.test(w.type || "")).map(w => ({ ...w, date: new Date(w.start + (w.offset || 0) * 1000).toISOString().slice(0, 10) }))));
   const r = runs[0]; let target = 0; try { target = +localStorage.getItem("run.paceTarget") || 0; } catch {}
@@ -198,12 +199,12 @@ function runsHTML() {
 function renderBody(el) {
   const m = M, a7 = sum(win("azm", 7)), gymLast = try_(() => A.gymDaysInWeek(byDate, monday(addDays(today, -7)), addDays));
   const hrv7 = mean(win("hrv", 7)), hrv30 = win("hrv", 30, 7), hs = sd(hrv30), hmu = mean(hrv30), hrvOut = hs != null && hrv7 != null && Math.abs(hrv7 - hmu) > hs;
-  const vo2 = [...series("vo2max", 30)].reverse().find(x => x.v != null), vo2Old = get(addDays(vo2?.d || today, -30), "vo2max"), vo2Chg = vo2 && vo2Old ? 100 * (vo2.v / vo2Old - 1) : null;
+  const vo2 = A.vo2Trend(d => get(d, "vo2max"), today, addDays), vo2Chg = vo2?.pct ?? null;
   el.innerHTML = `
   <div class="card"><div class="kick">Body check ${ib("early")}</div><div id="orb"></div></div>
   <div class="kick sec">Body ${ib("bodyLog")}</div>
   <div id="bodyBox"></div>
-  <div class="kick sec">Drinks ${ib("drinks")}</div>
+  <div class="list"><button class="row dk-fold" type="button" id="drinkFold" aria-expanded="${drinksOpen}"><span class="k">Drinks<small class="bad" id="drinkErr">${esc(drinksErr)}</small></span><span class="go" aria-hidden="true">›</span></button></div>
   <div id="drinkBox"></div>
   <div class="kick sec">Vitals ${ib("vitals")}</div>
   ${(() => { const l = [...series("restingHr", 14)].reverse().find(x => x.v != null); return l ? `<div class="card hb"><div class="kick" style="margin:0">Heart ${ib("vitals")}</div><div class="hb-row">${beat(l.v)}<div class="hb-n">${dm(String(Math.round(l.v)))}<small>bpm at rest</small></div></div></div>` : ""; })()}
@@ -221,19 +222,20 @@ function renderBody(el) {
   try { earlyOrb($("orb"), m.signs, try_(() => A.earlySigns(byDate, addDays(today, -1), addDays))); } catch (e) { console.error(e); }
   try { line($("lrhr"), series("restingHr", 90), { h: 78 }); } catch (e) { console.error(e); }
   try { body.mount($("bodyBox")); } catch (e) { console.error(e); }
-  try { drinks.mount($("drinkBox")); } catch (e) { console.error(e); }
+  const fold = () => { const b = $("drinkBox"); $("drinkFold").setAttribute("aria-expanded", drinksOpen); b.hidden = !drinksOpen; if (drinksOpen) try { drinks.mount(b); } catch (e) { console.error(e); } };
+  $("drinkFold").onclick = () => { drinksOpen = !drinksOpen; fold(); }; fold();
   startBeats();
 }
 
 // =============================== frame: tabs, sync pill, connections ===============================
-const TABS = ["today", "health", "plan", "gym", "notes"], NAMES = { today: "TODAY", health: "HEALTH", plan: "PLAN", gym: "GYM", notes: "NOTES" };
+const TABS = ["today", "health", "plan", "gym", "notes"];
 let cur = "today";
 const trail = [];
 const pane = k => document.querySelector(`.pane[data-p="${k}"]`);
 function show(k, { push = true } = {}) {
   if (!TABS.includes(k)) return; if (push && k !== cur) trail.push(cur);
   cur = k; TABS.forEach(t => (pane(t).hidden = t !== k)); [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.p === k));
-  $("title").innerHTML = dm(NAMES[k]); pop.hidden = true; try { localStorage.setItem("lite.tab", k); } catch {}
+  if (k !== "health") drinksOpen = false; pop.hidden = true; try { localStorage.setItem("lite.tab", k); } catch {}
   paint(k); scrollTo(0, 0);
   if (k === "gym") gym.shown();   // the weight ruler can only be positioned once its tab is visible
 }
@@ -252,7 +254,7 @@ document.addEventListener("click", e => {
   const to = e.target.closest("[data-to]"), cn = e.target.closest("[data-connect]"), h = e.target.closest("[data-h]");
   if (to) { const [t, sub] = to.dataset.to.split(":"); if (sub) hsub = sub; if (t === cur) paint(); else show(t); }
   else if (cn) settings.open(cn.dataset.connect);
-  else if (h) { hsub = h.dataset.h; renderHealth(); }
+  else if (h) { hsub = h.dataset.h; drinksOpen = false; renderHealth(); }
 });
 // haptics everywhere: any press on a control gets a light tap (a segmented switch a toggle), unless the screen already gave a
 // more specific one (a detent, a confirm, a reject). Runs last, on the way up, so it can see whether one fired.
@@ -281,7 +283,7 @@ let tt = 0; const toast = msg => { const t = $("toast"); t.textContent = msg; t.
 const health = {
   state() {
     if (DEMO) return { text: "Demo data", ok: true };
-    if (isNative) return !hc ? { text: "Checking…", ok: null } : !hc.available ? { text: "Not installed", ok: false } : !hc.all ? { text: "Needs permission", ok: false } : { text: "Reading automatically", ok: true };
+    if (isNative) return !hc ? { text: "Checking…", ok: null } : !hc.available ? { text: "Not installed", ok: false } : !hc.all ? { text: "Needs permission", ok: false } : hcBad ? { text: hcBad, ok: false } : { text: "Reading automatically", ok: true };
     return { text: gh.on ? "From the phone, via GitHub" : "Connect GitHub first", ok: gh.on ? true : null };
   },
   html() {
@@ -309,7 +311,7 @@ async function pill() {
   const needHealth = isNative && hc && (!hc.available || !hc.all);
   if (needHealth || !gh.on) { b.classList.add("go"); t.textContent = "Connect"; return; }
   const at = await getMeta("lastSyncedAt"); t.textContent = at ? hhmm(at) : "Sync";
-  if (settings.status.gh === false) b.classList.add("err"); else if (at && Date.now() - at < 36 * 36e5) b.classList.add("ok");
+  if (settings.status.gh === false || hcBad) b.classList.add("err"); else if (at && Date.now() - at < 36 * 36e5) b.classList.add("ok");
 }
 $("sync").onclick = () => {
   if (DEMO || busy) return;
@@ -319,12 +321,12 @@ $("sync").onclick = () => {
 
 // ---- loading and syncing ----
 async function load() {
-  let rows = [];
-  if (!DEMO) { try { await healthPull(); } catch (e) { console.warn("health pull", e); } }   // the other device may have newer health data
+  const onLast = nightIdx < 0 || nightIdx >= (M?.nights.length || 0) - 1; let rows = [];
+  if (!DEMO) { try { await healthPull(); } catch (e) { healthPullTrouble(e); } }   // the other device may have newer health data
   if (DEMO) rows = demoDays();
   else if ((await getMeta("schema")) === SCHEMA) rows = (await allDays()).sort((a, b) => a.date.localeCompare(b.date));
   days = rows.map(r => ({ ...r, workouts: (r.workouts || []).filter(w => Number.isFinite(w.start) && Number.isFinite(w.offset)), sleepStages: Array.isArray(r.sleepStages) ? r.sleepStages.filter(x => Array.isArray(x) && x.length >= 3) : r.sleepStages }));
-  byDate = Object.fromEntries(days.map(d => [d.date, d])); today = ymd(new Date()); M = model();
+  byDate = Object.fromEntries(days.map(d => [d.date, d])); today = ymd(new Date()); M = model(); if (onLast) nightIdx = -1;   // stay on the newest night when a newer one arrives
   if (cur === "today" || cur === "health") paint();
 }
 async function hcRefresh(force = false) {
@@ -332,16 +334,16 @@ async function hcRefresh(force = false) {
   try { hc = await hcStatus(); } catch (e) { console.error(e); hc = { available: false }; }
   if (!hc.available || !hc.all) return pill();
   const at = await getMeta("lastSyncedAt"); if (!force && at && Date.now() - at < 5 * 60e3 && (await getMeta("device")) === "Health Connect") return pill();
-  busy = true; busyText = "Reading"; pill(); let r = null;
-  try { r = await hcSync(t => { busyText = t.split(" ")[0]; pill(); }); } catch (e) { console.error(e); toast("Health Connect read failed"); }
+  busy = true; busyText = "Reading"; pill(); let r = null; hcBad = "";
+  try { r = await hcSync(t => { busyText = t.split(" ")[0]; pill(); }); } catch (e) { console.error(e); hcBad = "Reading failed"; toast("Health Connect read failed"); }
+  if (r?.errors.length) { hcBad = "Not read: " + r.errors.map(x => x.split(":")[0]).join(", "); console.warn("Health Connect", r.errors); }
   busy = false; try { await load(); } catch (e) { console.error(e); } pill();
-  if (r?.errors.length) console.warn("Health Connect", r.errors);
 }
 async function refreshWeb(interactive) {
   if (DEMO || busy || !window.CONFIG?.CLIENT_ID) return load();
   busy = true; busyText = "Syncing"; pill();
   try { if (!interactive && !hasToken()) throw new Error("sign-in needed"); await getToken({ interactive }); signedOut = false; } catch { signedOut = true; }
-  if (!signedOut) { try { await sync(t => { busyText = t.replace(/^daily-/, "").split("-")[0]; pill(); }); healthPush().catch(e => console.warn("health push", e)); } catch (e) { if (e.auth) signedOut = true; } }
+  if (!signedOut) { try { await sync(t => { busyText = t.replace(/^daily-/, "").split("-")[0]; pill(); }); healthPush().catch(healthTrouble); } catch (e) { if (e.auth) signedOut = true; } }
   busy = false; try { await load(); } catch (e) { console.error(e); } pill();
 }
 async function fullSync(force = false) {   // everything the phone shares with the web: health, gym, calendar, notes
@@ -361,7 +363,7 @@ const gym = initLiteGym($("gymBox"), { demo: DEMO, toast, onChange: entries => {
 const tempo = initTempo($("tempoBox"));
 const notes = initNotes(pane("notes"), { demo: DEMO, toast });
 const body = initLiteBody({ demo: DEMO, toast });   // body weight and body fat: logged on Health → Body, synced as body-log.json
-const drinks = initLiteDrinks({ demo: DEMO, toast, bodyEntries: () => body.entries });   // drinks and the blood-alcohol estimate: Health → Body, synced as alcohol-log.json
+const drinks = initLiteDrinks({ demo: DEMO, toast, bodyEntries: () => body.entries, onTrouble: t => { drinksErr = t; const e = $("drinkErr"); if (e) e.textContent = t; } });   // drinks and the blood-alcohol estimate: Health → Body, synced as alcohol-log.json
 
 // Android Back: popover → sheet → note editor / folder → previous tab → leave the app (MainActivity asks this)
 window.__back = () => {

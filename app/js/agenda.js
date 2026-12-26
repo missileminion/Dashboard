@@ -3,7 +3,7 @@
 // one dot per slice, white where something is booked and dim where you are free, with a red dot for now and a thin inner arc of daylight.
 // Next to the ring: free time left, booked time left, daylight left and how heavy the day is. Hover or drag along the path to scrub: the clock, the
 // light, the glow behind the path, the ring and the numbers all move to that moment.
-import { sunPos } from "./sky.js";
+import { sunPos, sunTimes as skyTimes, place as skyPlace } from "./sky.js";
 import { esc, addDays, pad } from "./util.js";
 import { plannedFor, TARGET } from "./analytics.js";
 import { tminusHTML, wireTminus } from "./tminus.js";
@@ -12,7 +12,7 @@ const RED = "#ff2d37", HEAVY = /exam|midterm|final|quiz|due|deadline/i;
 const GLYPH = { 0: ["01110", "10001", "10011", "10101", "11001", "10001", "01110"], 1: ["00100", "01100", "00100", "00100", "00100", "00100", "01110"], 2: ["01110", "10001", "00001", "00010", "00100", "01000", "11111"], 3: ["11110", "00001", "00001", "01110", "00001", "00001", "11110"], 4: ["00010", "00110", "01010", "10010", "11111", "00010", "00010"], 5: ["11111", "10000", "11110", "00001", "00001", "10001", "01110"], 6: ["00110", "01000", "10000", "11110", "10001", "10001", "01110"], 7: ["11111", "00001", "00010", "00100", "01000", "01000", "01000"], 8: ["01110", "10001", "10001", "01110", "10001", "10001", "01110"], 9: ["01110", "10001", "10001", "01111", "00001", "00010", "01100"], ":": ["0", "0", "1", "0", "1", "0", "0"] };
 const hhmm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`, mins = d => d.getHours() * 60 + d.getMinutes();
 const at = (day, m) => { const x = new Date(day + "T00:00:00"); x.setMinutes(m); return x; };
-const place = () => { try { const s = JSON.parse(localStorage.getItem("sky.loc")); if (s && s.lat != null) return s; } catch {} try { const c = JSON.parse(localStorage.getItem("weather.city")); if (c) return { lat: c.lat, lon: c.lon }; } catch {} return { lat: 34, lon: -118 }; };
+const place = () => { try { const s = JSON.parse(localStorage.getItem("sky.loc")); if (s && s.lat != null) return s; } catch {} try { const c = JSON.parse(localStorage.getItem("weather.city")); if (c) return { lat: c.lat, lon: c.lon }; } catch {} return skyPlace(); };
 const alt = (day, m, loc) => sunPos(+at(day, m), loc.lat, loc.lon).alt;
 const light = (day, m, loc) => { const a = alt(day, m, loc), rising = sunPos(+at(day, m), loc.lat, loc.lon).rising; return a < -12 ? "night" : a < -4 ? (rising ? "before dawn" : "after dusk") : a < 4 ? (rising ? "sunrise glow" : "sunset glow") : a < 14 ? (rising ? "soft morning light" : "golden hour") : "full daylight"; };
 // the glow behind the path: a continuous function of the sun's altitude, never a fixed set of themes
@@ -22,12 +22,6 @@ const heavyEv = e => HEAVY.test(e.title);
 const onDay = (e, day) => (e.allDay ? e.s <= new Date(day + "T12:00:00") && e.e > new Date(day + "T12:00:00") : e.s < new Date(addDays(day, 1) + "T00:00:00") && e.e > new Date(day + "T00:00:00"));
 const hoursOn = (list, day) => list.filter(e => !e.allDay && onDay(e, day)).reduce((s, e) => s + (Math.min(+e.e, +new Date(addDays(day, 1) + "T00:00:00")) - Math.max(+e.s, +new Date(day + "T00:00:00"))) / 36e5, 0);
 const hm = h => { const m = Math.round(h * 60); return m >= 60 ? `${Math.floor(m / 60)}H ${pad(m % 60)}M` : `${m}M`; };
-const factor = t => (HEAVY.test(t) ? 3 : /lab|project|presentation|interview/i.test(t) ? 1.6 : /run|gym|workout/i.test(t) ? 1.2 : 1);
-function load(day, list) {   // how heavy the day is, 0 to 10: hours times a weight for the kind of task, plus a little for back-to-back blocks
-  const evs = list.filter(e => onDay(e, day)).sort((a, b) => (a.allDay ? -1 : 0) - (b.allDay ? -1 : 0) || a.s - b.s); let w = 0;
-  evs.forEach((e, i) => { w += (e.allDay ? 3 : (e.e - e.s) / 36e5) * factor(e.title); const n = evs[i + 1]; if (n && !e.allDay && !n.allDay && n.s - e.e < 15 * 6e4 && n.s - e.e > -1) w += .4; });
-  return Math.min(10, w / 1.15);
-}
 
 function clock(txt, blink) {   // dot-matrix digits as SVG circles
   let x = 0, s = "";
@@ -38,7 +32,7 @@ function clock(txt, blink) {   // dot-matrix digits as SVG circles
 /* ---------- the timeline: the sun's path as a dotted curve across 24 hours, the tasks laid on it ---------- */
 const VW = 780, VH = 436, X0 = 24, X1 = 756, HOR = 266;
 const Xm = m => X0 + m / 1440 * (X1 - X0);
-function sunTimes(day, loc) { let rise = null, set = null, prev = alt(day, 0, loc); for (let m = 5; m <= 1440; m += 5) { const v = alt(day, m % 1440, loc); if (prev < 0 && v >= 0 && rise == null) rise = m; if (prev >= 0 && v < 0 && set == null) set = m; prev = v; } return { rise, set }; }
+function sunTimes(day, loc) { const { rise, set } = skyTimes(new Date(day + "T00:00:00"), loc.lat, loc.lon), r = m => (m == null ? null : Math.round(m)); return { rise: r(rise), set: r(set) }; }   // the same sunrise as the sky and the watch
 // one smooth curve: the sun's altitude over the day, with the night half eased in so the arc keeps its true sine-like shape and a continuous slope at the horizon
 function curveFor(day, loc) {
   const A = []; for (let m = 0; m <= 1440; m += 5) A.push(alt(day, m % 1440, loc));
@@ -79,7 +73,7 @@ function budget(day, list, m, loc) {
   const dayEv = list.filter(e => !e.allDay && onDay(e, day)), slices = [];
   for (let i = 0; i < N; i++) { const t0 = WAKE + i * SLICE, a = at(day, 0), s0 = new Date(+a + t0 * 6e4), s1 = new Date(+a + (t0 + SLICE) * 6e4), hit = dayEv.filter(e => e.s < s1 && e.e > s0); slices.push({ t0, booked: hit.length > 0, heavy: hit.some(heavyEv), up: alt(day, (t0 + SLICE / 2) % 1440, loc) > 0 }); }
   const left = slices.filter(x => x.t0 + SLICE > m), freeLeft = left.filter(x => !x.booked).length * SLICE / 60, bookedLeft = left.filter(x => x.booked).length * SLICE / 60;
-  const { rise, set } = sunTimes(day, loc), dl = set == null ? null : alt(day, m % 1440, loc) > 0 ? set - m : rise != null && m < rise ? -(rise - m) : 0;
+  const { rise, set } = sunTimes(day, loc), dl = set == null ? null : rise != null && m < rise ? -(rise - m) : m < set ? set - m : 0;
   return { slices, freeLeft, bookedLeft, dl };
 }
 function ringSVG(day, list, scrub, now, loc) {
@@ -138,7 +132,7 @@ export function wireAgenda(root, ctx) {
     const pw = pathEl.getBoundingClientRect().width, k = pw > 0 ? pw / VW : 1.3; pathEl.style.setProperty("--k", k.toFixed(3)); pathEl.innerHTML = timelineSVG(focus, list, scrub, now, loc, k);
     const R = { B: budget(focus, list, m, loc) };
     tl.style.setProperty("--glow", `rgba(${r},${g},${b},${scrub != null ? .7 : .52})`);
-    const dayEv = list.filter(e => !e.allDay && onDay(e, focus)), when = at(focus, m), cur = dayEv.find(e => !e.done && e.s <= when && e.e > when), B = R.B, ld = load(focus, list);
+    const dayEv = list.filter(e => !e.allDay && onDay(e, focus)), when = at(focus, m), cur = dayEv.find(e => !e.done && e.s <= when && e.e > when), B = R.B;
     let line;
     if (scrub != null) { line = `${light(focus, m, loc).toUpperCase()} · SUN ${a >= 0 ? "+" : "−"}${Math.abs(a).toFixed(0)}°<br>${cur ? `<b>${esc(cur.title)}</b>` : "FREE"}`; }
     else if (now) { const fut = dayEv.filter(e => !e.done && e.e > now).sort((x, y) => x.s - y.s), c = fut.find(e => e.s <= now), nx = fut.find(e => e.s > now); line = c ? `NOW · UNTIL ${hhmm(c.e)}<br><b>${esc(c.title)}</b>` : nx ? `NEXT IN ${Math.floor((nx.s - now) / 36e5) ? Math.floor((nx.s - now) / 36e5) + "H " : ""}${Math.round(((nx.s - now) / 6e4) % 60)}M<br><b>${esc(nx.title)}</b>` : "NOTHING MORE TODAY"; }
@@ -146,8 +140,8 @@ export function wireAgenda(root, ctx) {
     cap.innerHTML = line; if (cap.offsetHeight > capH) capH = cap.offsetHeight; cap.style.minHeight = capH + "px";   // the caption only ever grows, so a longer title on one line of the day cannot make the page below it jump
     const dl = B.dl == null ? "—" : B.dl > 0 ? hm(B.dl / 60) : B.dl < 0 ? "IN " + hm(-B.dl / 60) : "OVER";
     const label = scrub != null || !now ? (scrub != null ? "FROM " + hhmm(when) : "WHOLE DAY") : "LEFT TODAY";
-    const st = (k, v, red) => `<div><span>${k}</span><b${red ? ` class="ag-red"` : ""}>${v}</b></div>`;
-    stats.innerHTML = st("FREE " + label.replace("LEFT TODAY", "LEFT"), hm(B.freeLeft)) + st("BOOKED " + label.replace("LEFT TODAY", "LEFT"), hm(B.bookedLeft)) + st(B.dl != null && B.dl < 0 ? "SUNRISE" : "DAYLIGHT", dl) + st("LOAD", `${ld.toFixed(1)} / 10`, ld >= 7);
+    const st = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
+    stats.innerHTML = st("FREE " + label.replace("LEFT TODAY", "LEFT"), hm(B.freeLeft)) + st("BOOKED " + label.replace("LEFT TODAY", "LEFT"), hm(B.bookedLeft)) + st(B.dl != null && B.dl < 0 ? "SUNRISE" : "DAYLIGHT", dl);
   };
   const minuteAt = e => { const r = pathEl.getBoundingClientRect(), f = (e.clientX - r.left) / r.width * VW; return Math.max(0, Math.min(1435, Math.round((f - X0) / (X1 - X0) * 288) * 5)); };
   pathEl.addEventListener("pointermove", e => { if (e.pointerType === "touch" && e.buttons !== 1) return; const m = minuteAt(e); if (m !== scrub) { scrub = m; paint(); } });
@@ -163,4 +157,4 @@ export function wireAgenda(root, ctx) {
 }
 
 // the phone's Plan tab draws the same day path (litepath.js)
-export { timelineSVG, budget, load as dayLoad, place, alt, glow, light, onDay, hoursOn, chipHTML, heavyEv, VW, VH, X0, X1, Xm, mins, hhmm, hm as budgetHM };
+export { sunTimes, timelineSVG, budget, place, alt, glow, light, onDay, hoursOn, chipHTML, heavyEv, VW, VH, X0, X1, Xm, mins, hhmm, hm as budgetHM };

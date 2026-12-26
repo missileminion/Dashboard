@@ -13,9 +13,9 @@ const TICK = 8, WHEEL = { ml: { min: 0, max: 1000, step: 5, low: 10, unit: "mL" 
 const hm = t => { const d = new Date(t), c = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); return t - Date.now() > 20 * 36e5 ? d.toLocaleDateString("en-US", { weekday: "short" }) + " " + c : c; };
 const agoText = m => (m < 60 ? `${m} min ago` : `${m / 60} h ago`);
 
-export function initLiteDrinks({ demo = false, toast = () => {}, bodyEntries = () => [] } = {}) {
+export function initLiteDrinks({ demo = false, toast = () => {}, bodyEntries = () => [], onTrouble = () => {} } = {}) {
   let root = null, ago = 0, armed = null, status = "", statusBad = false, f = null;
-  const store = drinkStore({ demo, onChange: () => draw(), onStatus: (t, b = false) => { status = t; statusBad = b; const el = root?.querySelector("#dkSt"); if (el) { el.textContent = line(); el.classList.toggle("bad", b); } } });
+  const store = drinkStore({ demo, onChange: () => draw(), onStatus: (t, b = false) => { status = t; statusBad = b; const el = root?.querySelector("#dkSt"); if (el) { el.textContent = line(); el.classList.toggle("bad", b); } onTrouble(b ? t : ""); } });
 
   // the food choice lasts 3 hours, also when Android closes the app in between
   const food = () => { try { const j = JSON.parse(localStorage.getItem("alcohol.food") || "null"); if (j && FOOD[j.k] && Date.now() - j.t < FOOD_MS) return j.k; } catch {} return "empty"; };

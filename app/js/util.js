@@ -7,9 +7,11 @@ export const ymd = d => d.toLocaleDateString("sv");
 export const addDays = (s, n) => { const d = new Date(s + "T12:00:00"); d.setDate(d.getDate() + n); return ymd(d); };
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 export const f = (v, d = 0) => (v == null ? "—" : Number(v).toFixed(d));
-export const hm = min => (min == null ? "—" : `${Math.floor(min / 60)}h ${String(Math.round(min % 60)).padStart(2, "0")}m`);
-export const mmss = sec => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 export const pad = n => String(n).padStart(2, "0");
+// Times: round first, then split, so 479.6 min is 8h 00m (not 7h 60m) and 22:59.6 is 23:00 (not 22:00). Use these everywhere.
+export const hm = min => { if (min == null) return "—"; const m = Math.round(min); return `${Math.floor(m / 60)}h ${pad(m % 60)}m`; };
+export const mmss = sec => { const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`; };   // pace and run time; from an hour up it shows hours, like the watch
+export const clock = min => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };   // minutes since midnight -> 24-hour time
 export const dayLabel = d => new Date(d + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 
 // Tile helpers. A delta only shows when both values exist; colour never stands alone (arrow + words + unit).
