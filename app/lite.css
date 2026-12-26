@@ -419,3 +419,13 @@ details.adv{margin:22px 0 0;border-top:1px solid var(--line2);padding-top:12px} 
 .bl-comp span{display:block;font:500 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--tx3);margin-bottom:4px}
 .bl-comp b{font:600 15px var(--mono);white-space:nowrap} .bl-comp i{font-style:normal;font-weight:500;font-size:10.5px;color:var(--tx3);margin-left:2px}
 .bl-comp .bl-d{display:block;font:500 11px var(--mono);color:var(--tx2);margin-top:3px}
+/* drinks (Health → Body): litedrinks.js */
+.dk-add{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.dk-add button{min-width:0;height:64px;padding:0 8px;border-radius:14px;border:1px solid var(--line2);background:var(--panel);font-weight:600;font-size:14px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-add button:active,.dk-e:active{background:var(--press)} .dk-add small{display:block;font:500 10.5px var(--mono);color:var(--tx3)}
+.dk-zero{font:500 11px var(--mono);color:var(--tx3);text-align:right;line-height:1.5;white-space:nowrap} .dk-zero b{display:block;font:600 17px var(--mono);color:var(--tx)}
+.dk-ch{display:block;width:100%;height:auto;margin:16px 0 4px;overflow:visible} .dk-ch .base{stroke:var(--line2)} .dk-ch .at{fill:var(--tx)} .dk-ch text{font:500 9.5px var(--mono);fill:var(--tx3)}
+.dk-ch path{fill:none;stroke:var(--tx);stroke-width:2.4;stroke-linecap:round;stroke-dasharray:0 4.6} .dk-ch .next{stroke:var(--tx3)}
+.dk-e{height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:10px;font:500 11px var(--mono);color:var(--tx2)} .dk-f{color:var(--tx3);font:12px var(--mono)}
+.dk-in{width:100%;height:46px;border-radius:14px;border:1px solid var(--line2);background:var(--panel);padding:0 14px;font-size:16px;outline:none;margin-bottom:4px} .dk-in::placeholder{color:var(--tx3)}
+.dk-sheet .wt{margin:16px 0 14px} .dk-sheet .wt .big .dm{height:34px}
