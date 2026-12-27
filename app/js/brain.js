@@ -26,8 +26,8 @@ export function initBrain(root, { demo = false, write = true, onTrouble = () => 
   const boards = initBoards(paint, { store, today: () => today });
   async function go(k, top = true) {
     if (!(k in UP) || (k === "xq" && !XQ_READY) || (k === "notes" && !native())) k = "home"; boards.leave(); page = k;
-    const d = ymd(new Date()); if (d !== today) { today = d; M = null; A = null; SDS = {}; }
-    try { L = L || await dailyLists(); if (k === "chess" || k === "xq") await boards.open(k); if (k === "math") startMath(); if (k === "read") loadRead(); if (k === "notes") allowed().then(x => { perm = x; if (page === "notes") paint(); }, e => { perm = { error: String(e.message || e) }; paint(); }); if (k === "home" && !A) articleOf(today).then(a => { A = A || a; if (page === "home") paint(); }, () => {}); if (k === "words") loadSource(); }
+    const d = ymd(new Date()); if (d !== today) { today = d; M = null; A = null; }
+    try { L = L || await dailyLists(); if (k === "chess" || k === "xq") await boards.open(k); if (k === "sudoku") await openS(); if (k === "math") startMath(); if (k === "read") loadRead(); if (k === "notes") allowed().then(x => { perm = x; if (page === "notes") paint(); }, e => { perm = { error: String(e.message || e) }; paint(); }); if (k === "home" && !A) articleOf(today).then(a => { A = A || a; if (page === "home") paint(); }, () => {}); if (k === "words") loadSource(); }
     catch (e) { console.error("brain", e); if (page === k) root.innerHTML = `<button type="button" class="back" data-go="home">‹ Brain</button><p class="bad">Could not load: ${esc(e.message || String(e))}</p>`; return; }
     if (page !== k) return; paint(); if (top) scrollTo(0, 0);
   }
@@ -88,21 +88,30 @@ export function initBrain(root, { demo = false, write = true, onTrouble = () => 
   }
 
   // ---------- sudoku ----------
-  let lv = jget("brain.sdl") || 1, SDS = jget("brain.sd")?.d === today ? jget("brain.sd").s : {}, sd = null;
-  const newS = () => { const p = SD.make9(rng("sudoku" + today + lv), lv); return { g: p.g, sol: p.sol, given: p.g.map(Boolean), note: Array(81).fill(0), sel: -1, pen: false, undo: [], hint: null }; };
-  function sudoku() {
-    sd = SDS[lv] = SDS[lv] || newS(); const { g, sel, hint } = sd, v = sel >= 0 ? g[sel] : 0, near = sel >= 0 ? new Set(SD.peers[sel]) : new Set(), hc = new Set(hint ? hint.cells : []), full = g.every((x, i) => x === sd.sol[i]);
-    return `<div class="sdw"><div class="seg s3">${["Easy", "Medium", "Hard"].map((n, i) => `<button type="button" data-lv="${i + 1}" class="${lv === i + 1 ? "on" : ""}">${n}</button>`).join("")}</div>
-      <div class="sd">${g.map((x, i) => `<button type="button" data-c="${i}" aria-label="row ${(i / 9 | 0) + 1} column ${i % 9 + 1}${x ? ", " + x : ""}" class="${sd.given[i] ? "g " : ""}${i % 9 === 2 || i % 9 === 5 ? "r " : ""}${(i / 9 | 0) === 2 || (i / 9 | 0) === 5 ? "b " : ""}${hint ? (hint.at === i ? "on " : hc.has(i) ? "hc " : "") : sel === i ? "on " : v && x === v ? "sm " : near.has(i) ? "nr " : ""}${x && x !== sd.sol[i] ? "bad" : ""}">${x || (sd.note[i] ? `<span class="nt9">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<i>${sd.note[i] >> n & 1 ? n : ""}</i>`).join("")}</span>` : "")}</button>`).join("")}</div>
-      <p class="fb" aria-live="polite">${full ? "Solved." : hint ? hint.say : ""}</p>${full ? "" : hint ? `<div class="two"><button type="button" class="btn" data-sx="fill">${hint.put ? "Fill it in" : "Clear it"}</button><button type="button" class="btn" data-sx="ok">Got it</button></div>` : `<div class="np">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => { const k = 9 - g.filter(x => x === n).length; return `<button type="button" data-n="${n}" class="${k < 1 ? "off" : ""}">${n}<small>${k > 0 ? k : ""}</small></button>`; }).join("")}</div><div class="tools">${[["pen", "Notes"], ["undo", "Undo"], ["del", "Erase"], ["hint", "Hint"]].map(([a, n]) => `<button type="button" class="btn${a === "pen" && sd.pen ? " onb" : ""}" data-sx="${a}"${a === "pen" ? ` aria-pressed="${sd.pen}"` : ""}>${n}</button>`).join("")}</div>`}</div>`;
+  // One line of puzzles, each a little harder. A solved one is never asked again: the phone logs it, and what is solved here also counts here.
+  // Number 1 was solved by the owner before there were numbers, so everybody starts at 2.
+  let SQ = null, sd = null, here = demo ? 0 : jget("brain.sdn") || 0;
+  const solvedS = () => sd.g.every((x, i) => x === sd.sol[i]), lastS = () => store.entries.reduce((n, e) => (e.k === "sudoku" ? Math.max(n, e.n) : n), Math.max(1, here));
+  function nextS() {
+    const n = lastS() + 1; if (n > SQ.length) { sd = null; return; } const g = [...SQ[n - 1]].map(Number), o = demo ? null : jget("brain.sdg"), was = o?.n === n && o.g?.length === 81 && g.every((x, i) => !x || o.g[i] === x) ? o : null;
+    sd = { n, g: was ? was.g : [...g], sol: SD.solve(g, 1).first, given: g.map(Boolean), note: was?.note || Array(81).fill(0), undo: was?.undo || [], sel: -1, pen: !!was?.pen, hint: null };
   }
-  const mark = () => sd.undo.push([[...sd.g], [...sd.note]]), sdSave = () => { if (!demo) jset("brain.sd", { d: today, s: Object.fromEntries(Object.entries(SDS).map(([k, x]) => [k, { ...x, hint: null, undo: x.undo.slice(-30) }])) }); };
+  async function openS() { if (!SQ) { const r = await fetch("data/sudoku.json"); if (!r.ok) throw new Error("sudoku " + r.status); SQ = await r.json(); } if (!sd || sd.n <= lastS()) nextS(); }
+  function winS() { here = Math.max(here, sd.n); if (!demo) jset("brain.sdn", here); store.add({ id: "sudoku-" + sd.n, d: today, k: "sudoku", n: sd.n }); haptic("confirm"); }
+  function sudoku() {
+    if (!sd) return `<p class="fb">All ${SQ.length} solved.</p>`; const { g, sel, hint } = sd, v = sel >= 0 ? g[sel] : 0, near = sel >= 0 ? new Set(SD.peers[sel]) : new Set(), hc = new Set(hint ? hint.cells : []), full = solvedS();
+    return `<div class="sdw"><div class="kick sp"><span>Number ${sd.n}</span><span>of ${SQ.length}</span></div>
+      <div class="sd">${g.map((x, i) => `<button type="button" data-c="${i}" aria-label="row ${(i / 9 | 0) + 1} column ${i % 9 + 1}${x ? ", " + x : ""}" class="${sd.given[i] ? "g " : ""}${i % 9 === 2 || i % 9 === 5 ? "r " : ""}${(i / 9 | 0) === 2 || (i / 9 | 0) === 5 ? "b " : ""}${hint ? (hint.at === i ? "on " : hc.has(i) ? "hc " : "") : sel === i ? "on " : v && x === v ? "sm " : near.has(i) ? "nr " : ""}${x && x !== sd.sol[i] ? "bad" : ""}">${x || (sd.note[i] ? `<span class="nt9">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<i>${sd.note[i] >> n & 1 ? n : ""}</i>`).join("")}</span>` : "")}</button>`).join("")}</div>
+      <p class="fb" aria-live="polite">${full ? "Solved." : hint ? hint.say : ""}</p>${full ? `<button type="button" class="btn go" data-sx="next">${sd.n < SQ.length ? "Number " + (sd.n + 1) : "Done"}</button>` : hint ? `<div class="two"><button type="button" class="btn" data-sx="fill">${hint.put ? "Fill it in" : "Clear it"}</button><button type="button" class="btn" data-sx="ok">Got it</button></div>` : `<div class="np">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => { const k = 9 - g.filter(x => x === n).length; return `<button type="button" data-n="${n}" class="${k < 1 ? "off" : ""}">${n}<small>${k > 0 ? k : ""}</small></button>`; }).join("")}</div><div class="tools">${[["pen", "Notes"], ["undo", "Undo"], ["del", "Erase"], ["hint", "Hint"]].map(([a, n]) => `<button type="button" class="btn${a === "pen" && sd.pen ? " onb" : ""}" data-sx="${a}"${a === "pen" ? ` aria-pressed="${sd.pen}"` : ""}>${n}</button>`).join("")}</div>`}</div>`;
+  }
+  const mark = () => sd.undo.push([[...sd.g], [...sd.note]]), sdSave = () => { if (!demo) jset("brain.sdg", { n: sd.n, g: sd.g, note: sd.note, pen: sd.pen, undo: sd.undo.slice(-30) }); };
   const put = (i, n) => { mark(); sd.g[i] = n; sd.note[i] = 0; if (n === sd.sol[i]) for (const p of SD.peers[i]) sd.note[p] &= ~(1 << n); };
-  function num(n) { const i = sd.sel; if (sd.hint || i < 0 || sd.given[i]) return; if (sd.pen && !sd.g[i]) { mark(); sd.note[i] ^= 1 << n; } else if (sd.g[i] === n) { mark(); sd.g[i] = 0; } else { put(i, n); if (sd.g.every((x, k) => x === sd.sol[k])) haptic("confirm"); } sdSave(); paint(); }
+  function num(n) { const i = sd.sel; if (sd.hint || i < 0 || sd.given[i] || solvedS()) return; if (sd.pen && !sd.g[i]) { mark(); sd.note[i] ^= 1 << n; } else if (sd.g[i] === n) { mark(); sd.g[i] = 0; } else { put(i, n); if (solvedS()) winS(); } sdSave(); paint(); }
   function sx(a) {
+    if (a === "next") { nextS(); paint(); scrollTo(0, 0); return; } if (solvedS()) return;
     const i = sd.sel; if (a === "pen") sd.pen = !sd.pen; else if (a === "undo") { const u = sd.undo.pop(); if (u) [sd.g, sd.note] = u; } else if (a === "del") { if (i >= 0 && !sd.given[i]) { mark(); sd.g[i] = 0; sd.note[i] = 0; } }
     else if (a === "hint") { const wrong = sd.g.findIndex((x, k) => x && x !== sd.sol[k]); if (wrong >= 0) { sd.sel = wrong; sd.hint = { at: wrong, cells: [], say: "This one is wrong. Clear it first.", clear: wrong }; } else { const g = [...sd.g], c = SD.cands(g), why = []; let h; while ((h = SD.step(g, c)) && !h.put) { why.push(h); SD.apply(g, c, h); } if (h) { const w = why.at(-1); sd.hint = { at: h.put[0], put: h.put, cells: w ? w.cells : h.cells, say: w ? w.say + " That leaves one option for the marked cell: " + h.put[1] + "." : h.say }; } } }
-    else if (a === "fill") { const h = sd.hint; if (h.put) { put(...h.put); sd.sel = h.put[0]; } else { mark(); sd.g[h.clear] = 0; } sd.hint = null; } else sd.hint = null; sdSave(); paint();
+    else if (a === "fill") { const h = sd.hint; if (h.put) { put(...h.put); sd.sel = h.put[0]; if (solvedS()) winS(); } else { mark(); sd.g[h.clear] = 0; } sd.hint = null; } else sd.hint = null; sdSave(); paint();
   }
 
   // ---------- reader and the daily article ----------
@@ -134,7 +143,7 @@ export function initBrain(root, { demo = false, write = true, onTrouble = () => 
   root.addEventListener("click", e => {
     const b = e.target.closest("[data-q],button"); if (!b || b.disabled) return; const d = b.dataset;
     if (d.go) { if (page === "reader") grab(); go(d.go); } else if (d.k) key(d.k); else if (d.m) { startMath(); paint(); }
-    else if (d.c) { if (!sd.hint) { sd.sel = sd.sel === +d.c ? -1 : +d.c; paint(); } } else if (d.n) num(+d.n); else if (d.sx) sx(d.sx); else if (d.lv) { lv = +d.lv; jset("brain.sdl", lv); paint(); }
+    else if (d.c) { if (!sd.hint) { sd.sel = sd.sel === +d.c ? -1 : +d.c; paint(); } } else if (d.n) num(+d.n); else if (d.sx) sx(d.sx);
     else if (d.src) { if (d.src === "x") openX = !openX; else if (d.src === "n") openN = !openN; else openR = !openR; paint(); } else if (d.o) { ri = ri === +d.o ? -1 : +d.o; paint(); }
     else if (d.r) { if (d.r === "s") rOpen = true; else { const w = b.closest(".card").querySelector(".han").textContent; rOpen = false; if (write) store.add({ id: `recall-${today}-${w}`, d: today, k: "recall", w, ok: d.r === "1" }); else practice.push(w); } paint(); }
     else if (d.rd) rd(d.rd); else if (d.w) { if (page === "reader") grab(); speed.v = speed.v + +d.w; paint(); } else if (d.ns) { const [on, m] = prefs()[d.ns]; setPref(d.ns, [on ? 0 : 1, m]); haptic("toggle"); sendNotes(store.entries); paint(); if (!on && perm && !perm.granted && !perm.blocked) permit("ask"); } else if (d.na) permit(d.na);

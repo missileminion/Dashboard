@@ -2,6 +2,7 @@
 // Stored in the data repo as brain-log.json: {version: 1, entries: [...]}, one entry per thing done:
 //   {id, d, k: "math",   r: {"+": [level, asked, median seconds, missed], ...}}     the day's ten, once a day
 //   {id, d, k: "recall", w, ok}                                                     a 成語 asked again, known or not
+//   {id, d, k: "sudoku", n}                                                       number n of data/sudoku.json solved
 //   {id, d, k: "chess",  p, ok}                                                     the day's puzzle, solved at the first try or not
 // Nothing is ever changed or deleted and the ids follow from the content, so two copies merge as a plain union.
 // The phone writes, the web only shows (house rule 8): on the web `write` is false and what you do there is practice.

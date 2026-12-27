@@ -1,4 +1,4 @@
-// Sudoku: random grids with one solution, clues in a symmetric pattern, graded by the hardest step a person needs. Never a guess.
+// Sudoku: solving, and the easiest next step for a hint. The puzzles are data/sudoku.json, 30 in order of effort (made by handoff/brain-data/sudoku.mjs).
 const U = [], P = [...Array(81)].map(() => []);   // the 27 rows, columns and boxes; and which of them each cell is in
 for (let k = 0; k < 9; k++) { U.push([...Array(9)].map((_, i) => k * 9 + i)); } for (let k = 0; k < 9; k++) U.push([...Array(9)].map((_, i) => i * 9 + k)); for (let k = 0; k < 9; k++) U.push([...Array(9)].map((_, i) => ((k / 3 | 0) * 3 + (i / 3 | 0)) * 9 + (k % 3) * 3 + i % 3));
 U.forEach((u, i) => u.forEach(c => P[c].push(i))); const PEER = P.map((us, c) => [...new Set(us.flatMap(u => U[u]))].filter(x => x !== c)), UN = u => (u < 9 ? "row" : u < 18 ? "column" : "box");
@@ -18,13 +18,3 @@ export function step(g, c) {
   return null;
 }
 export function apply(g, c, s) { if (s.put) { const [i, n] = s.put; g[i] = n; c[i] = 0; for (const p of PEER[i]) c[p] &= ~(1 << n); } else for (const [i, n] of s.cut) c[i] &= ~(1 << n); }
-export function grade(g) { g = [...g]; const c = cands(g); let l = 0, s; while ((s = step(g, c))) { l = Math.max(l, s.l); apply(g, c, s); } return { l, done: g.every(Boolean), g }; }
-// level 1 easy (a digit or a cell with one option), 2 medium (some digits must be ruled out first), 3 hard (pairs hidden, triples, X-wing)
-export function make9(R, level) {
-  const sh = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }, want = level === 1 ? [0, 1] : [level];
-  for (let tries = 1; ; tries++) {
-    const sol = solve(Array(81).fill(0), 1, R).first, g = [...sol]; let n = 81; const low = level === 1 ? 34 : 22;
-    for (const i of sh([...Array(41).keys()])) { if (n <= low) break; const j = 80 - i, a = g[i], b = g[j]; g[i] = g[j] = 0; if (solve(g).n !== 1) { g[i] = a; g[j] = b; } else n -= i === j ? 1 : 2; }
-    const q = grade(g); if (q.done && want.includes(q.l)) return { sol, g, clues: n, tries, l: q.l };
-  }
-}

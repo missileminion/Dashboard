@@ -41,8 +41,10 @@ export function initBoards(paint, { store, today }) {
   const solvedToday = () => store.entries.some(e => e.k === "chess" && e.d === today());
   function log(ok) { if (Z.n === 0 && !Z.logged) { Z.logged = true; store.add({ id: "chess-" + Z.d, d: Z.d, k: "chess", p: Z.id, ok }); } }
   const go1 = x => { Z.s = CH.make(Z.s, x); Z.played.push(CH.uci(x)); Z.last = x; Z.sel = -1; };
+  // Take the wrong move back, also while its answer is still being worked out. Touching the board does it too, so it never seems stuck.
+  const back = () => { if (Z.busy) eng("chess").stop(); token++; clearTimeout(zt); [Z.s, Z.last, Z.played] = Z.back; Z.back = null; Z.sel = -1; Z.bad = Z.busy = false; Z.msg = ""; };
   function tapPuzzle(i) {
-    if (Z.busy || Z.done || Z.bad || Z.pick) return; const p = Z.s.b[i], own = p && (p < "a") === Z.me; if (own) { Z.sel = Z.sel === i ? -1 : i; haptic("select"); return paint(); } if (Z.sel < 0) return;
+    if (Z.back) { back(); paint(); } if (Z.busy || Z.done || Z.pick) return; const p = Z.s.b[i], own = p && (p < "a") === Z.me; if (own) { Z.sel = Z.sel === i ? -1 : i; haptic("select"); return paint(); } if (Z.sel < 0) return;
     const L = CH.moves(Z.s).filter(x => x.f === Z.sel && x.t === i); if (!L.length) { Z.sel = -1; return paint(); } if (L.length > 1) { Z.pick = L; return paint(); } play1(L[0]);
   }
   async function play1(x) {
@@ -64,19 +66,19 @@ export function initBoards(paint, { store, today }) {
   function won(mate) { const g = -CH.search(Z.s, 2).v - Z.base; Z.done = true; Z.msg = ((mate ? "Checkmate. " : g > .5 ? `Right, you win ${worth(g)}. ` : "Right. ") + (IDEA[Z.th] || "")).trim(); log(Z.clean); haptic("confirm"); paint(); }
   function puzzleAct(a) {
     if (a === "next") return load(Z.n + 1).then(paint);
-    [Z.s, Z.last, Z.played] = Z.back; Z.bad = false; Z.msg = "";
+    if (Z.back) back();
     if (a === "show") { Z.busy = true; log(false); paint(); const run = alive(() => { if (Z.k >= Z.sol.length) { Z.busy = false; Z.done = true; Z.msg = IDEA[Z.th] || ""; return paint(); } go1(mv(Z.sol[Z.k++])); paint(); zt = setTimeout(run, 900); }); zt = setTimeout(run, 400); return; } paint();
   }
   const promo = L => `<div class="promo">${L.map(x => `<button type="button" class="btn" data-pr="${x.p}" aria-label="${NAME[x.p]}">${cap(NAME[x.p])}</button>`).join("")}</div>`;
   function puzzleHTML() {
     const to = Z.sel >= 0 ? CH.moves(Z.s).filter(x => x.f === Z.sel).map(x => x.t) : [];
-    return `<div class="kick sp"><span>${Z.n ? "Practice" : "Today's puzzle"}</span><span>${Z.done ? "" : `Find ${side(Z.me)}'s best move`}</span></div>${chessBoard({ b: Z.s.b, me: Z.me, sel: Z.sel, to, last: Z.last, check: CH.check(Z.s) ? GAMES.chess.king(Z.s) : -1 })}
+    return `<div class="kick sp"><span>${Z.n ? "Practice" : "Today's puzzle"}</span><span>${Z.done ? "" : `${side(Z.me)} · move ${(Z.k + 1 >> 1) + 1} of ${Z.sol.length + 1 >> 1}`}</span></div>${chessBoard({ b: Z.s.b, me: Z.me, sel: Z.sel, to, last: Z.last, check: CH.check(Z.s) ? GAMES.chess.king(Z.s) : -1 })}
       ${Z.pick ? promo(Z.pick) : `<p class="fb" aria-live="polite">${Z.msg}</p>`}${Z.done ? `<button type="button" class="btn go" data-z="next">Another puzzle</button>` : Z.bad ? `<div class="two"><button type="button" class="btn" data-z="again">Try again</button><button type="button" class="btn" data-z="show">Show me</button></div>` : ""}`;
   }
   // ----- a full game -----
   const save = () => jset("brain." + G.g, { m: G.m, me: G.me, lv: G.lv });
   function openGame(g) {
-    const o = jget("brain." + g) || {}, { R } = GAMES[g]; G = { g, m: [], hist: [R.first()], me: o.me !== false, lv: Math.min(LEVELS.length - 1, o.lv ?? 1), sel: -1, last: null, over: null, busy: false, err: "", pick: null, id: ++token };
+    const o = jget("brain." + g) || {}, { R } = GAMES[g]; G = { g, m: [], hist: [R.first()], me: o.me !== false, lv: Math.min(LEVELS.length - 1, o.lv ?? 1), sel: -1, last: null, over: null, busy: false, err: "", pick: null };
     for (const u of o.m || []) { const x = R.moves(G.hist.at(-1)).find(y => R.uci(y) === u); if (!x) break; push(x); } G.over = R.over(G.hist); reply();
   }
   const push = x => { const { R } = GAMES[G.g]; G.m.push(R.uci(x)); G.hist.push(R.make(G.hist.at(-1), x)); G.last = x; G.sel = -1; G.over = R.over(G.hist); };
