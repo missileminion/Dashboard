@@ -378,6 +378,8 @@ details.adv{margin:22px 0 0;border-top:1px solid var(--line2);padding-top:12px} 
 .tp .ctl{display:flex;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--line);border-radius:12px;height:40px}
 .tp .ctl button{width:26px;height:100%;background:none;border:0;padding:0;color:var(--tx);font-size:18px;flex:0 0 auto}
 .tp .ctl .n{font:600 14px var(--mono);color:var(--tx);text-align:center;flex:1}
+.tp-bpm{display:grid;grid-template-columns:52px 52px 1fr 52px 52px;gap:6px;align-items:center;text-align:center} .tp-bpm button{height:48px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font:600 16px var(--mono);touch-action:manipulation} .tp-bpm b{font-size:30px} .tp-bpm small{font:500 11px var(--mono);color:var(--tx3);margin-left:6px}
+.tp-tap{width:100%;height:46px;margin-top:8px;touch-action:manipulation}
 .tp-btns{display:flex;gap:8px;margin-top:2px} .tp-go{height:46px;flex:1} .tp-set{flex:0 0 52px;height:46px;display:grid;place-items:center;padding:0;color:var(--tx2)}
 .tp.on .tp-go{background:var(--panel);color:var(--tx);border:1px solid var(--line2)}
 /* settings sheet */

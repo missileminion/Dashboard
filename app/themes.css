@@ -58,9 +58,9 @@ body.theme-glass{--rep:#8d929c}
 @media (prefers-color-scheme:light){body.theme-glass{--rep:#505869}}
 
 /* ---------- tabs ---------- */
-body[data-tab=home] .hv,body[data-tab=notes] .hv,body[data-tab=prod] .hv,body[data-tab=gym] .hv,body[data-tab=cal] .hv{display:none!important}
+body[data-tab=home] .hv,body[data-tab=notes] .hv,body[data-tab=prod] .hv,body[data-tab=gym] .hv,body[data-tab=cal] .hv,body[data-tab=brain] .hv{display:none!important}
 body:not([data-tab=cal]) #cal{display:none} body:not([data-tab=home]) #home{display:none} body:not([data-tab=notes]) #notes{display:none}
-body:not([data-tab=prod]) #prod{display:none}
+body:not([data-tab=prod]) #prod{display:none} body:not([data-tab=brain]) #brain{display:none}
 body:not([data-tab=gym]) #glog{display:none}
 .bar .seg.tabs{margin-right:var(--s2)}
 

@@ -1,4 +1,4 @@
-// The phone layout (lite.html): Today · Health · Plan · Gym · Notes, plus Connections behind the gear.
+// The phone layout (lite.html): Today · Health · Plan · Gym, plus Connections behind the gear.
 // Same cache, formulas (analytics.js), "bad" rules (standards.js) and storage keys as the full dashboard. Each number lives in one place:
 // Today holds what you act on today (the call, readiness, bedtime, what's next); Health holds the detail; nothing repeats.
 // Sync: everything goes through the same GitHub repos and calendar bridge as the web version, so both see the same data.
@@ -20,10 +20,12 @@ import { drawNight } from "./sleepchart.js";
 import { line, vital } from "./charts.js";
 import { gh } from "./ghstore.js";
 import { initLiteGym } from "./litegym.js";
-import { initNotes } from "./litenotes.js";
 import { sunTimes, place as sunPlace } from "./agenda.js";
+import { syncwarn } from "./syncwarn.js";
+import { getWx, keepHealth, buildFeed } from "./feed.js";
 import { initPlan, agenda, evRow } from "./liteplan.js";
 import { initTempo } from "./litetempo.js";
+import { initBrain } from "./brain.js";
 import { initSettings } from "./litesettings.js";
 import { haptic, justFired } from "./haptic.js";
 import { isNative, hcStatus, hcConnect, hcInstall, hcSync, hcNightHr, hcOrigins, origins } from "./hc.js";
@@ -96,7 +98,7 @@ const jget = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { 
 let faceT = 0;
 function faceState() {
   if (!isNative || DEMO) return; clearTimeout(faceT);
-  faceT = setTimeout(() => { try {
+  faceT = setTimeout(() => { sendFeed(); try {
     const m = M || {}, c = m.call?.call, rz = m.rd?.z, bed = m.bed?.minutes, w = jget("lite.wx"), loc = sunPlace();
     const { rise, set } = sunTimes(today, loc);
     const now = new Date(), evs = [...agenda.on(today), ...agenda.on(addDays(today, 1))].filter(e => !e.allDay && !e.done && e.e > now).slice(0, 12).map(e => ({ s: +e.s, e: +e.e, t: e.title }));
@@ -104,6 +106,15 @@ function faceState() {
       weather: w?.d?.now == null ? "" : Math.round(w.d.now) + "°", place: (w?.name || "").toUpperCase(), sunrise: rise == null ? "" : clock(rise), sunset: set == null ? "" : clock(set), events: evs });
     const C = window.Capacitor, P = C.Plugins?.HealthConnect; (P?.wearPut ? P.wearPut({ path: "/face/state", json }) : C.nativePromise("HealthConnect", "wearPut", { path: "/face/state", json })).catch(() => {});
   } catch (e) { console.warn("watch face data", e); } }, 600);
+}
+// The phone's widgets (LockWidgets.kt, HomeWidget.kt): the next days worked out ahead (feed.js), so they stay right while the app is closed.
+async function sendFeed() {
+  try {
+    const m = M || {}, fresh = A.recentNight(m.last, today, addDays);
+    if (m.last) keepHealth({ call: fresh ? m.call?.call || null : null, plan: A.plannedFor(today), bed: m.bed?.minutes ?? null });
+    const json = JSON.stringify(await buildFeed()), C = window.Capacitor, P = C.Plugins?.HealthConnect; await (P?.widgetPut ? P.widgetPut({ json }) : C.nativePromise("HealthConnect", "widgetPut", { json }));
+    syncwarn.seen("widgets", "Widgets", "github", 200);
+  } catch (e) { console.warn("widgets", e); syncwarn.broken("widgets", "Widgets", null, "The widgets did not get today's data: " + (e.message || e)); }
 }
 // tiny line icons for the forecast strip (currentColor, so the theme colours them)
 const WXI = c => { const sun = `<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>`, cloud = `<path d="M7 18h10a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.6 1.5A3.3 3.3 0 0 0 7 18z"/>`;
@@ -121,13 +132,9 @@ async function drawWeather() {
       ${w.days?.length ? `<div class="fc">${w.days.map(x => `<div title="${WMO(x.code)}"><span>${new Date(x.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short" })}</span>${WXI(x.code)}<b class="num">${T(x.hi)}</b><i class="num">${T(x.lo)}</i><small class="num">${x.rain ?? 0}%</small></div>`).join("")}</div>` : ""}`; };
   if (DEMO) w = { d: { now: 9.4, hi: 12.8, lo: 4.1, feel: 11.2, rain: 60, uv: 2.1, wind: 18, code: 61 }, days: [[1, 14, 6, 10, 2], [2, 16, 7, 0, 0], [3, 13, 8, 70, 63], [4, 11, 5, 90, 95], [5, 12, 4, 20, 3], [6, 15, 6, 0, 1]].map(([k, hi, lo, rain, code]) => ({ date: addDays(today || ymd(new Date()), k), hi, lo, rain, code })) };
   if (w && (DEMO || w.name === city.name)) paintW(); else el.innerHTML = `<div class="empty">Weather…</div>`;
-  if (DEMO || (w && w.name === city.name && w.days && Date.now() - w.at < 30 * 60e3)) return;
+  if (DEMO || (w && w.name === city.name && w.days && w.hours && Date.now() - w.at < 30 * 60e3)) return;
   try {
-    const u = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,precipitation_probability_max,uv_index_max,wind_speed_10m_max&timezone=auto&forecast_days=7`;
-    const j = await (await fetch(u)).json(), D = k => j.daily[k][0];
-    w = { at: Date.now(), name: city.name, d: { now: j.current.temperature_2m, code: j.current.weather_code, hi: D("temperature_2m_max"), lo: D("temperature_2m_min"), feel: D("apparent_temperature_max"), rain: D("precipitation_probability_max"), uv: D("uv_index_max"), wind: D("wind_speed_10m_max") },
-      days: j.daily.time.slice(1).map((date, i) => ({ date, code: j.daily.weather_code[i + 1], hi: j.daily.temperature_2m_max[i + 1], lo: j.daily.temperature_2m_min[i + 1], rain: j.daily.precipitation_probability_max[i + 1] })) };
-    localStorage.setItem("lite.wx", JSON.stringify(w)); paintW(); faceState();
+    w = await getWx(); paintW(); faceState();
   } catch { if (!w && $("wx")) $("wx").innerHTML = `<div class="empty">Weather unavailable offline.</div>`; }
 }
 
@@ -228,22 +235,23 @@ function renderBody(el) {
 }
 
 // =============================== frame: tabs, sync pill, connections ===============================
-const TABS = ["today", "health", "plan", "gym", "notes"];
+const TABS = ["today", "health", "plan", "gym", "brain"];
 let cur = "today";
 const trail = [];
 const pane = k => document.querySelector(`.pane[data-p="${k}"]`);
-function show(k, { push = true } = {}) {
+function show(k, { push = true, sub } = {}) {
   if (!TABS.includes(k)) return; if (push && k !== cur) trail.push(cur);
   cur = k; TABS.forEach(t => (pane(t).hidden = t !== k)); [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.p === k));
   if (k !== "health") drinksOpen = false; pop.hidden = true; try { localStorage.setItem("lite.tab", k); } catch {}
   paint(k); scrollTo(0, 0);
+  if (k === "brain") brain.show(sub); else brain.hide();
   if (k === "gym") gym.shown();   // the weight ruler can only be positioned once its tab is visible
 }
 function paint(k = cur) {
   try { if (k === "today") renderToday(); else if (k === "health") renderHealth(); else if (k === "plan") plan.paint(); }
   catch (e) { console.error(k, e); }
 }
-$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.p === cur) { scrollTo({ top: 0, behavior: "smooth" }); if (cur === "notes") notes.back(); } else show(b.dataset.p); };
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.p === cur) scrollTo({ top: 0, behavior: "smooth" }); else show(b.dataset.p); };
 const pop = $("pop");
 document.addEventListener("click", e => {
   const b = e.target.closest(".i");   // "i" popovers first, so they never also trigger the card they sit on
@@ -346,9 +354,9 @@ async function refreshWeb(interactive) {
   if (!signedOut) { try { await sync(t => { busyText = t.replace(/^daily-/, "").split("-")[0]; pill(); }); healthPush().catch(healthTrouble); } catch (e) { if (e.auth) signedOut = true; } }
   busy = false; try { await load(); } catch (e) { console.error(e); } pill();
 }
-async function fullSync(force = false) {   // everything the phone shares with the web: health, gym, calendar, notes
+async function fullSync(force = false) {   // everything the phone shares with the web: health, gym, calendar
   const healthP = isNative ? hcRefresh(force) : hasToken() ? refreshWeb(false) : load();
-  await Promise.allSettled([healthP, gym.pull(), agenda.load(force), notes.refresh(), settings.check()]);
+  await Promise.allSettled([healthP, gym.pull(), agenda.load(force), settings.check(), brain.pull()]);
   if (cur === "today" || cur === "plan") paint(); pill();
 }
 
@@ -361,7 +369,8 @@ const gym = initLiteGym($("gymBox"), { demo: DEMO, toast, onChange: entries => {
   if (days.length || DEMO) { M = model(); if (cur === "today" || cur === "health") paint(); }
 } });
 const tempo = initTempo($("tempoBox"));
-const notes = initNotes(pane("notes"), { demo: DEMO, toast });
+const brainBox = document.createElement("div"); pane("brain").append(brainBox);
+const brain = initBrain(brainBox, { demo: DEMO });   // 成語, math, chess, sudoku, reader: synced as brain-log.json
 const body = initLiteBody({ demo: DEMO, toast });   // body weight and body fat: logged on Health → Body, synced as body-log.json
 const drinks = initLiteDrinks({ demo: DEMO, toast, bodyEntries: () => body.entries, onTrouble: t => { drinksErr = t; const e = $("drinkErr"); if (e) e.textContent = t; } });   // drinks and the blood-alcohol estimate: Health → Body, synced as alcohol-log.json
 
@@ -371,12 +380,13 @@ window.__back = () => {
   if (settings.back()) return true;
   if (tempo.back()) return true;
   if (drinks.back()) return true;
-  if (cur === "notes" && notes.back()) return true;
   if (cur === "plan" && plan.back()) return true;
+  if (cur === "brain" && brain.back()) return true;
   if (trail.length) { show(trail.pop(), { push: false }); return true; }
   if (cur !== "today") { show("today", { push: false }); return true; }
   return false;
 };
+window.__open = k => { const [t, sub] = k.split(":"); settings.close(); show(t, { sub }); return true; };   // a tap on a part of the home widget (MainActivity)
 
 // ---- start: paint from the cache at once, then sync in the background ----
 { const q = new URLSearchParams(location.search), saved = localStorage.getItem("lite.tab"); if (q.get("h")) hsub = q.get("h"); show(TABS.includes(q.get("tab")) ? q.get("tab") : TABS.includes(saved) ? saved : "today", { push: false }); }
@@ -385,4 +395,6 @@ agenda.load().then(() => { if (cur === "today" || cur === "plan") paint(); faceS
 if (isNative && !DEMO) hcStatus().then(s => { hc = s; pill(); }, () => {});
 pill();
 if (!DEMO) fullSync();
+brain.start();
+{ const b = isNative && jget("bg"); if (b?.fails >= 3) syncwarn.broken("bg", "Widgets", null, `The widgets could not refresh in the background ${b.fails} times in a row${b.err ? ": " + b.err : ""}.`); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !DEMO) fullSync(); });

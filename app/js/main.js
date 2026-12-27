@@ -21,6 +21,7 @@ import { VERSION } from "./version.js";
 import { weightHTML, refreshBody, latestWeight } from "./weight.js";
 import { initSky } from "./sky.js";
 import { initWeather } from "./weather.js";
+import { initBrain } from "./brain.js";
 import { demoDays, demoSleepHr, demoRunHr, demoGymHr } from "./demo.js";
 
 const DEMO = location.port === "8082" || new URLSearchParams(location.search).has("demo");      // demo data on 8082, your real data on 8081
@@ -426,12 +427,14 @@ const last2 = k => { for (let i = 0; i < 4; i++) { const v = byDate[addDays(toda
 
 // tabs: Health (everything above) and Productivity (focus timer). The timer keeps running while Health is shown.
 {
-  const TABS = ["home", "health", "prod", "gym", "cal"], setTab = k => { document.body.dataset.tab = k; document.title = ({ home: "Home", health: "Health", prod: "Productivity", gym: "Gym log", cal: "Calendar" })[k] || "Dashboard"; dispatchEvent(new CustomEvent("tab", { detail: k })); document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === k)); try { localStorage.setItem("tab", k); } catch {} };
+  const TABS = ["home", "health", "prod", "gym", "cal", "brain"], setTab = k => { document.body.dataset.tab = k; document.title = ({ home: "Home", health: "Health", prod: "Productivity", gym: "Gym log", cal: "Calendar", brain: "Brain" })[k] || "Dashboard"; dispatchEvent(new CustomEvent("tab", { detail: k })); document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === k)); try { localStorage.setItem("tab", k); } catch {} };
   $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setTab(b.dataset.t); });
   let k = "health"; try { k = localStorage.getItem("tab") || k; } catch {}
   if (k === "console") k = "home";
   { const want = new URLSearchParams(location.search).get("tab"); if (want && TABS.includes(want)) k = want; }   // home.html links straight to a tab: ?tab=cal
-  setTab(TABS.includes(k) ? k : "health");
+  const brain = initBrain($("brainRoot"), { demo: DEMO, write: false });   // the phone writes the log, here it is shown
+  addEventListener("tab", e => (e.detail === "brain" ? brain.show() : brain.hide()));
+  setTab(TABS.includes(k) ? k : "health"); brain.start(); if (!DEMO) brain.pull();
   initHome($("homeRoot"));
   const timerApi = initTimer($("timerRoot")), calApi = initCalendar($("calRoot"), { demo: DEMO });
   gymLogApi = initGymLog($("glogRoot"), { demo: DEMO });

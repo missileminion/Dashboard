@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Names in the widget picker, and the attributes One UI reads for its lock screen row (not documented by Samsung):
+     widgetSize 1 = 1x1, 2 = 1x2; widgetStyle 2 = one colour, taken from the lock clock; targetHost 6 = lock screen. -->
+<resources>
+    <string name="home_widget">Today</string>
+    <string name="home_widget_info">Date, weather, next events and the 成語 of the day.</string>
+    <string name="lock_number">Number</string>
+    <string name="lock_number_info">Rain, UV, bedtime or temperature, whichever matters now.</string>
+    <string name="lock_words">Next and 成語</string>
+    <string name="lock_words_info">Your next event, the morning call, then the 成語 or 詩詞 of the day.</string>
+    <attr name="targetHost" format="integer" />
+    <attr name="widgetSize" format="integer" />
+    <attr name="widgetStyle" format="integer" />
+    <attr name="initialLayoutTiny" format="reference" />
+    <attr name="previewLayoutTiny" format="reference" />
+    <attr name="initialLayoutSmall" format="reference" />
+    <attr name="previewLayoutSmall" format="reference" />
+</resources>

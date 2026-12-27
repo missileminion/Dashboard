@@ -12,7 +12,7 @@ if (!fs.existsSync(A)) { console.error("android/android is missing: run `npx cap
 
 // 1. our native code
 fs.mkdirSync(SRC, { recursive: true });
-for (const f of ["HealthConnectPlugin.kt", "PrivacyActivity.kt", "MainActivity.java", "WearSync.kt", "Haptics.kt"]) fs.copyFileSync(path.join(here, "native", f), path.join(SRC, f));
+for (const f of ["HealthConnectPlugin.kt", "PrivacyActivity.kt", "MainActivity.java", "WearSync.kt", "Haptics.kt", "LockWidgets.kt", "HomeWidget.kt", "Refresh.kt", "BrainNotes.kt"]) fs.copyFileSync(path.join(here, "native", f), path.join(SRC, f));
 console.log("copied native sources");
 // the app icon (drawn by icon.mjs): copied over the default Capacitor icon
 fs.cpSync(path.join(here, "native/res"), path.join(A, "app/src/main/res"), { recursive: true });
@@ -52,6 +52,8 @@ edit("app/src/main/AndroidManifest.xml", s => {
   return s;
 });
 // 4b. the haptic language plays shaped vibrations (Haptics.kt), which needs the ordinary vibrate permission
+edit("app/src/main/AndroidManifest.xml", s => s.includes("ACCESS_NETWORK_STATE") ? s : s.replace(/<application/, `<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n\n    <application`));   // a job that waits for a network needs it (Refresh.kt)
+edit("app/src/main/AndroidManifest.xml", s => s.includes("USE_EXACT_ALARM") ? s : s.replace(/<application/, `<uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n\n    <application`));   // widget cards change on time (LockWidgets.kt)
 edit("app/src/main/AndroidManifest.xml", s => s.includes("android.permission.VIBRATE") ? s : s.replace(/<application/, `<uses-permission android:name="android.permission.VIBRATE" />\n\n    <application`));
 // 5. the Galaxy Watch link: a background listener for sets logged on the watch (WearSync.kt)
 edit("app/src/main/AndroidManifest.xml", s => s.includes(".WearListener") ? (s.includes('pathPrefix="/run/"') ? s : s.replace('android:pathPrefix="/gym/" />', 'android:pathPrefix="/gym/" />\n                <data android:scheme="wear" android:host="*" android:pathPrefix="/run/" />')) : s.replace(/<\/application>/, `    <service android:name=".WearListener" android:exported="true">
@@ -61,5 +63,26 @@ edit("app/src/main/AndroidManifest.xml", s => s.includes(".WearListener") ? (s.i
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/run/" />
             </intent-filter>
         </service>
+    </application>`));
+// 6. the widgets: a large one for the home screen (HomeWidget.kt), and two for Samsung's own lock screen row (LockWidgets.kt). Samsung has not documented this: the 0x2000 category,
+// the app: attributes and the monotone.info entry follow what its own lock screen widgets declare.
+edit("app/src/main/AndroidManifest.xml", s => s.includes(".HomeWidget") ? s : s.replace(/\s*<receiver android:name="\.Lock[\s\S]*?<\/receiver>/g, "").replace(/<\/application>/, `${[["LockNumber", "lock_number"], ["LockWords", "lock_words"]].map(([c, r]) => `    <receiver android:name=".${c}" android:exported="true" android:label="@string/${r}">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/${r}" />
+            <meta-data android:name="samsung.appwidget.monotone.info" android:resource="@xml/${r}_oneui" />
+        </receiver>`).join("\n    ")}
+        <receiver android:name=".HomeWidget" android:exported="true" android:label="@string/home_widget">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/home_widget" />
+        </receiver>
+        <service android:name=".Refresh" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".LockTick" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.TIME_SET" /><action android:name="android.intent.action.TIMEZONE_CHANGED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+    </application>`));
+// 7. Brain's notifications (BrainNotes.kt): shown on time without the app, set again after a restart, an update or a clock change
+edit("app/src/main/AndroidManifest.xml", s => s.includes(".BrainTick") ? s : s.replace(/<application/, `<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n\n    <application`).replace(/<\/application>/, `    <receiver android:name=".BrainTick" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.TIME_SET" /><action android:name="android.intent.action.TIMEZONE_CHANGED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
     </application>`));
 console.log("Health Connect is wired in.");

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<samsung-appwidget-info xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:initialLayoutSmall="@layout/lock_widget" app:previewLayoutSmall="@layout/lock_words_preview" app:targetHost="6" app:widgetSize="2" />

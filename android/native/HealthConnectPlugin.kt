@@ -84,14 +84,36 @@ class HealthConnectPlugin : Plugin() {
         if (!path.startsWith("/face/")) return call.reject("unknown path")
         try { WearSync.put(context, path, json); call.resolve() } catch (e: Exception) { call.reject(e.message ?: "watch link unavailable") }
     }
+    // the lock screen widgets' next days, worked out by the page (see LockWidgets.kt)
+    @PluginMethod
+    fun widgetPut(call: PluginCall) {
+        val json = call.getString("json") ?: return call.reject("no data")
+        try { LockWidgets.save(context, json); call.resolve() } catch (e: Exception) { call.reject(e.message ?: "widgets unavailable") }
+    }
     @PluginMethod
     fun wearState(call: PluginCall) {
         val json = call.getString("json") ?: return call.reject("no state")
         try { WearSync.publishState(context, json); call.resolve() } catch (e: Exception) { call.reject(e.message ?: "watch link unavailable") }
     }
 
+    // Brain's notifications (BrainNotes.kt). notePut({json}); noteStatus() and noteAsk() -> {granted, blocked}: blocked = Android will not ask again, only its settings help
+    private var noteLauncher: ActivityResultLauncher<String>? = null; private var notePending: PluginCall? = null
+    private fun noteState() = JSObject().put("granted", BrainNotes.allowed(context)).put("blocked", !BrainNotes.allowed(context) && (Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(context, "android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED || (BrainNotes.asked(context) && !activity.shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS"))))
+    @PluginMethod
+    fun notePut(call: PluginCall) { val json = call.getString("json") ?: return call.reject("no notifications"); try { BrainNotes.save(context, json); call.resolve() } catch (e: Exception) { call.reject(e.message ?: "notifications unavailable") } }
+    @PluginMethod
+    fun noteStatus(call: PluginCall) = call.resolve(noteState())
+    @PluginMethod
+    fun noteAsk(call: PluginCall) {
+        val l = noteLauncher; if (l == null || Build.VERSION.SDK_INT < 33 || noteState().getBoolean("blocked")) return call.resolve(noteState())
+        notePending = call; activity.runOnUiThread { try { l.launch("android.permission.POST_NOTIFICATIONS") } catch (e: Exception) { notePending = null; call.reject(e.message ?: "could not ask") } }
+    }
+    @PluginMethod
+    fun noteSettings(call: PluginCall) { activity.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)); call.resolve() }
+
     override fun load() {
         instance = this
+        noteLauncher = try { activity.registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { BrainNotes.setAsked(context); notePending?.resolve(noteState()); notePending = null } } catch (e: Exception) { null }
         // Registered while the activity is being created, which is when Capacitor loads plugins.
         launcher = try { activity.registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
             pending?.resolve(JSObject().put("granted", JSArray(granted.toList())).put("all", granted.containsAll(perms)))

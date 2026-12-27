@@ -21,6 +21,8 @@ const G = {
   "(": ["..#", ".#.", "#..", "#..", "#..", ".#.", "..#"], "°": ["##", "##", "..", "..", "..", "..", ".."], "'": ["#", "#", ".", ".", ".", ".", "."], " ": ["..", "..", "..", "..", "..", "..", ".."], "—": ["....", "....", "....", "####", "....", "....", "...."]
 };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// The same letters as seven rows of "#" and ".", for the phone's widgets, which draw the dots themselves.
+export const rows = text => [0, 1, 2, 3, 4, 5, 6].map(y => [...String(text)].map(ch => (G[ch] || G[ch.toUpperCase()] || G[" "])[y]).join("."));
 // dm("Push") -> an inline <svg class="dm">. Letters other than h and m are drawn as capitals; h and m stay lower case so "7h 42m" reads naturally.
 export function dm(text, cls = "") {
   const s = String(text ?? "—"), glyphs = [...s].map(ch => G[ch] || G[ch.toUpperCase()] || G[" "]);

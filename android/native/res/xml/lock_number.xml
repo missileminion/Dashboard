@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:description="@string/lock_number_info" android:initialLayout="@layout/lock_widget" android:previewLayout="@layout/lock_number_preview"
+    android:minWidth="56dp" android:minHeight="56dp" android:targetCellWidth="1" android:targetCellHeight="1" android:resizeMode="none"
+    android:updatePeriodMillis="0" android:widgetCategory="0x2000"
+    app:previewLayoutTiny="@layout/lock_number_preview" app:targetHost="6" app:widgetSize="1" app:widgetStyle="2" />
