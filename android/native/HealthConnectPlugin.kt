@@ -131,6 +131,16 @@ class HealthConnectPlugin : Plugin() {
         }
     }
 
+    // Pong and the lander ask for the screen's highest refresh rate while they are open, and give it back when they close.
+    @PluginMethod
+    fun fastScreen(call: PluginCall) {
+        val on = call.getBoolean("on") ?: false
+        activity.runOnUiThread {
+            try { val w = activity.window; val p = w.attributes; @Suppress("DEPRECATION") val d = w.windowManager.defaultDisplay; p.preferredRefreshRate = if (on) d.supportedModes.maxOf { it.refreshRate } else 0f; w.attributes = p } catch (e: Exception) { android.util.Log.w("HealthConnect", "refresh rate", e) }
+            call.resolve()
+        }
+    }
+
     // UI haptics: the app's haptic language (Haptics.kt). Kinds: press, select, minor, major, limit, toggle, hold, confirm, reject.
     @PluginMethod
     fun haptic(call: PluginCall) {

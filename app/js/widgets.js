@@ -36,6 +36,7 @@ export function earlyOrb(el, r, prev = null) {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   function frame(ms) {
     if (!cv.isConnected) return;
+    if (!cv.offsetParent) { orbRaf = requestAnimationFrame(frame); return; }   // another tab is open: draw nothing, so it cannot slow that tab down
     const t = ms / 1000, P = [];
     for (let i = 0; i < 6; i++) P.push([.5 + .24 * Math.sin(t * (.21 + .09 * i) + i * 2.1) * Math.cos(t * (.13 + .07 * i) + i), .5 + .24 * Math.cos(t * (.17 + .08 * i) + i * 1.3) * Math.sin(t * (.11 + .06 * i) + i * 1.7), .075 + .055 * (.5 + .5 * Math.sin(t * (.35 + .11 * i) + i * 1.9))]);
     for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k += 4) {

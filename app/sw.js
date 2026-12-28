@@ -29,7 +29,7 @@ async function refresh(req, key) {
 
 // Everything the games need is saved ahead, so they open with no signal even if they were never opened before. Nothing to list by hand: it starts at
 // the page and follows the names of our own scripts, styles, data lists and engine written in them. Only files that are missing are downloaded.
-const NAMES = /["'`](?:\.\/)?((?:js\/|vendor\/stockfish\/)?[\w.-]+\.(?:js|css|webmanifest)|data\/[\w.-]+\.json|data\/globe\/(?:borders\.json|world4\.jpg|tile\.jpg))["'`]/g, SKIP = /^(config|sw)\.js$|^data\/articles/;
+const NAMES = /["'`](?:\.\/)?((?:js\/|vendor\/stockfish\/)?[\w.-]+\.(?:js|css|webmanifest)|data\/[\w.-]+\.json|data\/globe\/(?:borders\.json|world4\.jpg|tile\.jpg)|data\/lander\/(?:lander\.webp|plume\.png))["'`]/g, SKIP = /^(config|sw)\.js$|^data\/articles/;
 let ahead = null;
 const saveAhead = () => (ahead = ahead || (async () => {
   const cache = await caches.open(CACHE), seen = new Set(), left = ["./"]; let missed = false;
