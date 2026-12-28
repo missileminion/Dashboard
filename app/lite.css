@@ -191,9 +191,17 @@ button.row:active,a.row:active{background:var(--press)}
 .add button{width:50px;border-radius:14px;background:var(--btn);color:var(--btn-tx);font-size:24px;font-weight:300}
 
 /* ---------- Gym ---------- */
-.sel{position:relative;margin:12px 0 6px}
-.sel select{width:100%;appearance:none;-webkit-appearance:none;background:var(--panel);border:1px solid var(--line);border-radius:14px;color:var(--tx);font:600 16px var(--sans);padding:14px 40px 14px 14px}
-.sel::after{content:"";position:absolute;right:16px;top:50%;width:8px;height:8px;border:solid var(--tx3);border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
+/* the body on top of the Gym page (body3d.js); the colours are read from here */
+#gRun{display:none;margin-top:12px} .run>#gRun{display:block} .run>:is(#gBody,#gRest,#tempoBox,#gHist){display:none}   /* Fitness → Run */
+.b3{--b3-skin:#2d303b;--b3-rest:#393d4b;--b3-day:#6e7591;--b3-sel:#d1d5e0;--b3-page:#05060a;position:relative;height:min(430px,54vh);margin:4px -16px 0;overflow:hidden;transition:height .4s cubic-bezier(.3,.7,.2,1)} .b3.small{height:176px} .b3.small~#gRest .wt{margin:14px 0 10px} .b3.small~#gRest .steps{margin:10px 0} .b3[hidden]{display:none}
+.b3 canvas{display:block;width:100%;height:100%;touch-action:pan-y;outline:0;-webkit-mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
+.b3-dof{position:absolute;inset:0;pointer-events:none;opacity:0;backdrop-filter:blur(3.5px);-webkit-mask-image:radial-gradient(ellipse 72% 72%,transparent 48%,#000);mask-image:radial-gradient(ellipse 72% 72%,transparent 48%,#000)} .b3-dof.wide{-webkit-mask-image:radial-gradient(ellipse 85% 74%,transparent 56%,#000);mask-image:radial-gradient(ellipse 85% 74%,transparent 56%,#000)}
+.b3-flip{position:absolute;right:16px;bottom:10px;width:46px;height:46px;border-radius:50%;background:var(--panel);border:1px solid var(--line);color:var(--tx);display:grid;place-items:center;padding:0}
+#gRest{margin-bottom:14px} .gb-nm{font-weight:700;font-size:19px;margin:4px 4px 10px;min-height:26px} .gb-opt{display:grid;gap:8px;margin-bottom:12px}
+.gb-opt button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:14px;color:var(--tx);font:600 16px var(--sans);padding:14px} .gb-opt button:active{background:var(--press)} .gb-opt button.on{border-color:var(--tx3)}
+.gb-opt small{font:12px var(--mono);color:var(--tx3);white-space:nowrap} .gb-opt i{font-style:normal;font-weight:400;font-size:15px;color:var(--tx3)}
+@media (prefers-color-scheme:light){.b3{--b3-skin:#ccd2df;--b3-rest:#b4bdcd;--b3-day:#8099d9;--b3-sel:#4069e8;--b3-page:#eef1f6}}
+@media (prefers-reduced-motion:reduce){.b3{transition:none}}
 .glinfo{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--tx3);font-family:var(--mono);padding:0 4px}
 .wt{display:grid;grid-template-columns:64px 1fr 64px;align-items:center;margin:22px 0 16px}
 .wt.solo{grid-template-columns:1fr}
@@ -393,8 +401,6 @@ details.adv{margin:22px 0 0;border-top:1px solid var(--line2);padding-top:12px} 
 .tp-done{height:48px;width:100%;margin-top:18px}
 
 /* Body: heart trace that beats at the resting rate, and the Run section */
-.hb-row{display:flex;align-items:center;gap:12px;margin-top:6px} .hb-row .beat{flex:1;min-width:0}
-.hb-n{display:flex;flex-direction:column;align-items:flex-end;line-height:0} .hb-n .dm{height:30px} .hb-n small{line-height:1.2;margin-top:6px;font:500 10px var(--mono);color:var(--tx3)}
 .beat{display:block;width:100%;--pulse:255,52,52}   /* the heartbeat line (pulse.js): its red, as r,g,b */
 .rn .rn-big{display:flex;align-items:flex-end;gap:6px;line-height:0;margin:10px 0 12px} .rn .rn-big .dm{height:40px} .rn .rn-big small{line-height:1;font:500 11px var(--mono);color:var(--tx3);padding-bottom:3px}
 .rn-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:6px}

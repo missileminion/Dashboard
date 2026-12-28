@@ -1,4 +1,4 @@
-// The phone layout (lite.html): Today · Health · Plan · Gym, plus Connections behind the gear.
+// The phone layout (lite.html): Today · Health · Fitness (key "gym") · Plan · Brain, plus Connections behind the gear.
 // Same cache, formulas (analytics.js), "bad" rules (standards.js) and storage keys as the full dashboard. Each number lives in one place:
 // Today holds what you act on today (the call, readiness, bedtime, what's next); Health holds the detail; nothing repeats.
 // Sync: everything goes through the same GitHub repos and calendar bridge as the web version, so both see the same data.
@@ -59,7 +59,7 @@ function model() {
   m.st = m.last ? try_(() => A.nightStats(m.last)) : null;
   m.signs = try_(() => A.earlySigns(byDate, today, addDays), { composite: null, status: "Insufficient data" });
   const fresh = A.recentNight(m.last, today, addDays);   // an old night does not steer today
-  m.call = try_(() => A.trainingCall({ rd: m.rd, signs: m.signs, lastQuality: fresh ? m.sq?.score ?? null : null, lastTst: fresh ? m.st?.tst ?? null : null, ratio: m.lb?.ratio ?? null }));
+  m.call = try_(() => A.trainingCall({ rd: m.rd, signs: m.signs, lastQuality: fresh ? m.sq?.score ?? null : null, lastTst: fresh ? m.st?.tst ?? null : null, ratio: m.lb?.ratio ?? null, hrv: A.hrvNow(byDate, today, addDays) }));
   return m;
 }
 
@@ -193,20 +193,18 @@ function runsHTML() {
   const runs = mergedRuns(days.flatMap(d => (d.workouts || []).filter(w => /RUN/i.test(w.type || "")).map(w => ({ ...w, date: new Date(w.start + (w.offset || 0) * 1000).toISOString().slice(0, 10) }))));
   const r = runs[0]; let target = 0; try { target = +localStorage.getItem("run.paceTarget") || 0; } catch {}
   const last = !r ? `<div class="note" style="margin:6px 2px 4px">No runs yet. Runs from the watch and the band show here.</div>` : `
-    <div class="kick" style="margin:0">${new Date(r.start + (r.offset || 0) * 1000).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" })}${r.source === "watch" ? " · watch" : ""}</div>
+    <div class="kick" style="margin:0">${new Date(r.start + (r.offset || 0) * 1000).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" })}${r.source === "watch" ? " · watch" : ""} ${ib("lastRun")}</div>
     <div class="rn-big">${dm(r.distanceM == null ? "—" : (r.distanceM / 1000).toFixed(2))}<small>km</small></div>
     <div class="rn-stats"><div><span>Pace</span><b>${r.paceSecPerKm ? pace(r.paceSecPerKm) : "—"}<i>/km</i></b></div><div><span>Time</span><b>${r.seconds ? pace(r.seconds) : "—"}</b></div><div><span>Avg HR</span><b>${r.avgHr ? Math.round(r.avgHr) : "—"}<i>bpm</i></b></div></div>
     ${r.route?.length > 3 ? routeDots(r.route, { w: 340, h: 170, dot: 1.8 }) : ""}
     ${r.avgHr ? beat(r.avgHr, { h: 44 }) : ""}`;
   const rows = runs.slice(1, 5).map(x => `<div class="row"><div class="k">${dayLabel(x.date)}</div><div class="v"><span class="num">${x.distanceM ? (x.distanceM / 1000).toFixed(2) : "—"}</span><span class="u">km</span></div></div>`).join("");
-  return `<div class="kick sec">Run ${ib("lastRun")}</div><div class="card rn">${last}</div>${rows ? `<div class="list">${rows}</div>` : ""}
+  return `<div class="card rn">${last}</div>${rows ? `<div class="list">${rows}</div>` : ""}
     <div class="list"><div class="row pt"><div class="k">Pace target<small>your watch buzzes you back onto it</small></div>
       <div class="ptc">${target ? `<button type="button" data-pt="-5" aria-label="Faster target">−</button><span class="num">${pace(target)}</span><button type="button" data-pt="5" aria-label="Slower target">+</button><button type="button" class="pt-off" data-pt="off">Off</button>` : `<button type="button" class="pt-on" data-pt="on">Set</button>`}</div></div></div>`;
 }
 function renderBody(el) {
-  const m = M, a7 = sum(win("azm", 7)), gymLast = try_(() => A.gymDaysInWeek(byDate, monday(addDays(today, -7)), addDays));
-  const hrv7 = mean(win("hrv", 7)), hrv30 = win("hrv", 30, 7), hs = sd(hrv30), hmu = mean(hrv30), hrvOut = hs != null && hrv7 != null && Math.abs(hrv7 - hmu) > hs;
-  const vo2 = A.vo2Trend(d => get(d, "vo2max"), today, addDays), vo2Chg = vo2?.pct ?? null;
+  const m = M;
   el.innerHTML = `
   <div class="card"><div class="kick">Body check ${ib("early")}</div><div id="orb"></div></div>
   <div class="kick sec">Body ${ib("bodyLog")}</div>
@@ -214,23 +212,26 @@ function renderBody(el) {
   <div class="list"><button class="row dk-fold" type="button" id="drinkFold" aria-expanded="${drinksOpen}"><span class="k">Drinks<small class="bad" id="drinkErr">${esc(drinksErr)}</small></span><span class="go" aria-hidden="true">›</span></button></div>
   <div id="drinkBox"></div>
   <div class="kick sec">Vitals ${ib("vitals")}</div>
-  ${(() => { const l = [...series("restingHr", 14)].reverse().find(x => x.v != null); return l ? `<div class="card hb"><div class="kick" style="margin:0">Heart ${ib("vitals")}</div><div class="hb-row">${beat(l.v)}<div class="hb-n">${dm(String(Math.round(l.v)))}<small>bpm at rest</small></div></div></div>` : ""; })()}
   <div class="list vitals">${vitalRow("restingHr", "Resting HR", "bpm", 0)}${vitalRow("hrv", "HRV", "ms", 0)}${vitalRow("breathing", "Breathing", "br/min", 1)}${vitalRow("spo2", "SpO2", "%", 1)}${vitalRow("skinTempDelta", "Skin temp Δ", "°C", 2)}</div>
-  <div class="card"><div class="kick">Resting heart rate · 90 days</div><div class="lchart" id="lrhr" style="margin-top:8px"></div></div>
-  <div class="kick sec">Training load</div>
-  <div class="list">
-    ${row("Load balance", m.lb ? "×" + m.lb.ratio.toFixed(2) : null, "", { key: "load", isBad: m.lb ? bad("loadRatio", m.lb.ratio) : false, note: m.lb ? `fatigue ${Math.round(m.lb.fatigue)} · fitness ${Math.round(m.lb.fitness)}` : "needs 28 days" })}
-    ${row("Active zone minutes", a7 == null ? null : Math.round(a7), "min", { sub: "last 7 days", isBad: bad("azmWeek", a7) })}
-    ${row("Gym", gymLast ?? null, "/6", { sub: "days last week", key: "gymDays", isBad: bad("workouts", gymLast) })}
-    ${row("HRV", hrv7 == null ? null : Math.round(hrv7), "ms", { sub: "7-day average", key: "hrvStatus", isBad: hrvOut })}
-    ${row("Cardio fitness", vo2 ? vo2.v.toFixed(1) : null, "", { sub: "VO2 max", key: "vo2", note: vo2Chg == null ? "" : `<span class="${red("vo2Change", vo2Chg)}">${vo2Chg >= 0 ? "▲" : "▼"} ${n3(Math.abs(vo2Chg))}% in 30 days</span>` })}
-  </div>
-  ${runsHTML()}`;
+  <div class="card"><div class="kick">Resting heart rate · 90 days</div><div class="lchart" id="lrhr" style="margin-top:8px"></div></div>`;
   try { earlyOrb($("orb"), m.signs, try_(() => A.earlySigns(byDate, addDays(today, -1), addDays))); } catch (e) { console.error(e); }
   try { line($("lrhr"), series("restingHr", 90), { h: 78 }); } catch (e) { console.error(e); }
   try { body.mount($("bodyBox")); } catch (e) { console.error(e); }
   const fold = () => { const b = $("drinkBox"); $("drinkFold").setAttribute("aria-expanded", drinksOpen); b.hidden = !drinksOpen; if (drinksOpen) try { drinks.mount(b); } catch (e) { console.error(e); } };
   $("drinkFold").onclick = () => { drinksOpen = !drinksOpen; fold(); }; fold();
+}
+// Fitness → Run: the last runs, the pace target and the training load. litegym.js shows it behind the fourth button of its switch.
+function renderRun(el) {
+  const m = M || {}, a7 = sum(win("azm", 7)), gymLast = try_(() => A.gymDaysInWeek(byDate, monday(addDays(today, -7)), addDays));
+  const vo2 = A.vo2Trend(d => get(d, "vo2max"), today, addDays), vo2Chg = vo2?.pct ?? null;
+  el.innerHTML = runsHTML() + `
+  <div class="kick sec">Training load</div>
+  <div class="list">
+    ${row("Load balance", m.lb ? "×" + m.lb.ratio.toFixed(2) : null, "", { key: "load", isBad: m.lb ? bad("loadRatio", m.lb.ratio) : false, note: m.lb ? `fatigue ${Math.round(m.lb.fatigue)} · fitness ${Math.round(m.lb.fitness)}` : "needs 28 days" })}
+    ${row("Active zone minutes", a7 == null ? null : Math.round(a7), "min", { sub: "last 7 days", isBad: bad("azmWeek", a7) })}
+    ${row("Gym", gymLast ?? null, "/6", { sub: "days last week", key: "gymDays", isBad: bad("workouts", gymLast) })}
+    ${row("Cardio fitness", vo2 ? vo2.v.toFixed(1) : null, "", { sub: "VO2 max", key: "vo2", note: vo2Chg == null ? "" : `<span class="${red("vo2Change", vo2Chg)}">${vo2Chg >= 0 ? "▲" : "▼"} ${n3(Math.abs(vo2Chg))}% in 30 days</span>` })}
+  </div>`;
   startBeats();
 }
 
@@ -248,7 +249,7 @@ function show(k, { push = true, sub } = {}) {
   if (k === "gym") gym.shown();   // the weight ruler can only be positioned once its tab is visible
 }
 function paint(k = cur) {
-  try { if (k === "today") renderToday(); else if (k === "health") renderHealth(); else if (k === "plan") plan.paint(); }
+  try { if (k === "today") renderToday(); else if (k === "health") renderHealth(); else if (k === "plan") plan.paint(); else if (k === "gym") gym.paintRun(); }
   catch (e) { console.error(k, e); }
 }
 $("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.p === cur) scrollTo({ top: 0, behavior: "smooth" }); else show(b.dataset.p); };
@@ -271,16 +272,16 @@ document.addEventListener("click", e => {
   if (!c || c.disabled || justFired(e)) return;
   haptic(c.closest(".seg, .sw, [role=tablist], #tabs") ? "select" : c.matches('input[type="checkbox"], input[type="radio"]') ? "toggle" : "press");
 });
-// pace target (Body → Run): seconds per km, 0 = off; the watch gets it with the next update
+// pace target (Fitness → Run): seconds per km, 0 = off; the watch gets it with the next update
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-pt]"); if (!b) return;
   let t = 0; try { t = +localStorage.getItem("run.paceTarget") || 0; } catch {}
   const v = b.dataset.pt; t = v === "on" ? 360 : v === "off" ? 0 : Math.max(150, Math.min(900, t + +v));
   try { localStorage.setItem("run.paceTarget", String(t)); } catch {}
-  haptic(v === "on" || v === "off" ? "toggle" : "select"); dispatchEvent(new Event("wear:push")); renderHealth();
+  haptic(v === "on" || v === "off" ? "toggle" : "select"); dispatchEvent(new Event("wear:push")); gym.paintRun();
 });
-addEventListener("runs:changed", () => { if (cur === "health") renderHealth(); });
-if (!DEMO) runlog.pull().then(() => { if (cur === "health") renderHealth(); });   // runs from the watch, through GitHub
+addEventListener("runs:changed", () => { if (cur === "gym") gym.paintRun(); });
+if (!DEMO) runlog.pull().then(() => { if (cur === "gym") gym.paintRun(); });   // runs from the watch, through GitHub
 addEventListener("connections", e => settings.open(e.detail || "main"));
 addEventListener("goto", e => settings.open(e.detail === "notes" ? "notes" : "github"));   // the red sync bar's "Fix it"
 $("gear").onclick = () => settings.open("main");
@@ -363,8 +364,8 @@ async function fullSync(force = false) {   // everything the phone shares with t
 // ---- modules ----
 const settings = initSettings({ sheet: $("sheet"), body: $("sheetBody"), demo: DEMO, native: isNative, health, toast, onChange: what => { if (what === "weather") { if (cur === "today") drawWeather(); } else fullSync(true); pill(); } });
 const plan = initPlan(pane("plan"), { toast });
-pane("gym").innerHTML = `<div id="tempoBox"></div><div id="gymBox"></div>`;   // the rep metronome sits above the log
-const gym = initLiteGym($("gymBox"), { demo: DEMO, toast, onChange: entries => {
+pane("gym").innerHTML = `<div id="gymBox"></div>`;   // litegym.js makes the place for the rep metronome (tempoBox)
+const gym = initLiteGym($("gymBox"), { runView: renderRun, demo: DEMO, toast, onChange: entries => {
   A.gymLog.days = new Set(entries.map(e => e.date)); A.gymLog.sets = {}; entries.forEach(e => (A.gymLog.sets[e.date] = (A.gymLog.sets[e.date] || 0) + (e.sets || 1)));
   if (days.length || DEMO) { M = model(); if (cur === "today" || cur === "health") paint(); }
 } });

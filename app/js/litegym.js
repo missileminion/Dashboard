@@ -9,12 +9,14 @@ import { gh, ghRead, ghWrite, ghMessage } from "./ghstore.js";
 import { syncwarn } from "./syncwarn.js";
 import { esc, ymd, addDays } from "./util.js";
 import { dm } from "./dotfont.js";
+import { initBody3d } from "./body3d.js";
+import { MUSCLE, MUSCLES } from "./muscles.js";
 
 const KEY = "gymlog.mirror", GHPATH = "gym-log.json", KG = 0.45359237, WEEK = ["Pull", "Legs", "Push", null, "Pull", "Legs", "Push"];   // Sun..Sat; Wed is rest
 const fmt = n => String(+n.toFixed(2));
 const short = d => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-export function initLiteGym(root, { demo = false, toast = () => {}, onChange = () => {} } = {}) {
+export function initLiteGym(root, { runView = null, demo = false, toast = () => {}, onChange = () => {} } = {}) {
   let entries = [], deleted = new Set(), sha = null, unit = "lb", step = 1, day = "Pull", ex = null, weight = 45, reps = 8, sets = 3, armed = null, status = "", statusBad = false, timer = 0, saving = false, again = false;
   try { const u = localStorage.getItem("gymlog.unit"); if (u === "kg" || u === "lb") unit = u; const d = localStorage.getItem("gymlog.day"); if (PROGRAM[d]) day = d; step = +localStorage.getItem("lite.step") || 1; } catch {}
   // open on the workout your schedule has for today; on the run/rest day (Wednesday) on the next one (Thursday's pull)
@@ -63,7 +65,7 @@ export function initLiteGym(root, { demo = false, toast = () => {}, onChange = (
     wearT = setTimeout(() => {
       const latest = {}; for (const e of entries) { const l = latest[e.exercise]; if (!l || e.date > l.date || (e.date === l.date && e.id > l.id)) latest[e.exercise] = e; }
       const out = new Map(Object.values(latest).map(e => [e.id, e])); entries.filter(e => e.date === today()).forEach(e => out.set(e.id, e));
-      let paceTarget = 0; try { paceTarget = +localStorage.getItem("run.paceTarget") || 0; } catch {}   // seconds per km, 0 = off (set on the Body tab)
+      let paceTarget = 0; try { paceTarget = +localStorage.getItem("run.paceTarget") || 0; } catch {}   // seconds per km, 0 = off (set in Fitness → Run)
       wcall("wearState", { json: JSON.stringify({ v: 1, unit, step, week: WEEK, program: PROGRAM, entries: [...out.values()], paceTarget, hrMax: 220 - (loadProfile().age || 22) }) }).catch(() => {});
     }, 400);
   }
@@ -82,21 +84,37 @@ export function initLiteGym(root, { demo = false, toast = () => {}, onChange = (
   addEventListener("wear:push", () => wearState());   // Connections → Galaxy Watch → Send to watch
 
   // ---- view ----
-  function pickEx() { const list = PROGRAM[day].map(x => x[0]); if (!list.includes(ex)) ex = list[0]; const l = lastOf(ex); if (l) { weight = l.weight; reps = l.reps || reps; sets = l.sets || sets; } }
+  // The body on top picks the muscle, a button picks the exercise, then its weight and reps open; logging closes them again.
+  // The body is made once and never redrawn with the rest, so a sync cannot interrupt it. Without WebGL the day's whole list shows instead.
+  let mus = "", open = false, body = null;
+  const runDay = () => !!runView && WEEK[new Date().getDay()] === null;   // Wednesday opens on Run, like the watch
+  let runOn = runDay();
+  const paintRun = () => { if (runOn) runView($g("gRun")); };
+  root.innerHTML = `<div id="gTop"></div><div class="b3" id="gBody"></div><div id="gRest"></div><div id="tempoBox"></div><div id="gHist"></div><div id="gRun"></div>`;   // the rep metronome sits between the log and the lists
+  const $g = id => root.querySelector("#" + id), cap = s => s[0].toUpperCase() + s.slice(1);
+  function load(name) { ex = name; const l = lastOf(ex); if (l) { weight = l.weight; reps = l.reps || reps; sets = l.sets || sets; } }
+  function pickEx() { open = false; load(PROGRAM[day][0][0]); mus = MUSCLE[ex]; body?.day(day, PROGRAM[day].map(x => MUSCLE[x[0]]), mus); }
+  function choices() { if (body && !body.ok) return PROGRAM[day]; const f = l => l.filter(x => MUSCLE[x[0]] === mus), l = f(PROGRAM[day]); return l.length ? l : f(Object.values(PROGRAM).flat()); }   // a muscle that is not on today's list: its exercises from the other days
+  const toTop = log => scrollTo({ top: log ? $g("gBody").getBoundingClientRect().top + scrollY - (document.querySelector("header")?.offsetHeight || 0) : 0, behavior: "smooth" });   // while logging, the day buttons scroll away so that the Log button is on the screen
+  const setText = l => (l ? `${fmt(toDisp(l.weight))} × ${l.reps}` : "");
   function draw() {
-    const prog = PROGRAM[day], target = (prog.find(x => x[0] === ex) || [])[1] || "", l = lastOf(ex), todays = entries.filter(e => e.date === today()).sort((a, b) => b.id - a.id);
-    root.innerHTML = `
-    <div class="seg" id="gDay">${Object.keys(PROGRAM).map(k => `<button type="button" data-d="${k}" class="${k === day ? "on" : ""}">${k}</button>`).join("")}</div>
-    <div class="sel"><select id="gEx" aria-label="Exercise">${prog.map(([n]) => `<option ${n === ex ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
+    const target = (Object.values(PROGRAM).flat().find(x => x[0] === ex) || [])[1] || "", l = lastOf(ex), todays = entries.filter(e => e.date === today()).sort((a, b) => b.id - a.id);
+    $g("gTop").innerHTML = `<div class="seg" id="gDay">${Object.keys(PROGRAM).map(k => `<button type="button" data-d="${k}" class="${k === day && !runOn ? "on" : ""}">${k}</button>`).join("")}${runView ? `<button type="button" data-run="1" class="${runOn ? "on" : ""}">Run</button>` : ""}</div>`;
+    root.classList.toggle("run", runOn);
+    $g("gBody").classList.toggle("small", open);
+    $g("gRest").innerHTML = `${open || (body && !body.ok) ? "" : `<div class="gb-nm">${esc(cap(mus))}</div>`}
+    <div class="gb-opt">${open ? `<button type="button" class="on" data-back="1" aria-label="${esc(ex)}: choose another"><span>${esc(ex)}</span><i>✕</i></button>` : choices().map(([n]) => `<button type="button" data-ex="${esc(n)}"><span>${esc(n)}</span><small>${setText(lastOf(n))}</small></button>`).join("")}</div>
+    ${open ? `
     <div class="glinfo"><span>${esc(target)}</span><span>${l ? `last ${fmt(toDisp(l.weight))} × ${l.reps} · ${short(l.date)}` : "first time"}</span></div>
     <div class="wt solo"><div class="big" id="gW">${dm(fmt(toDisp(weight)))}<small>${unit}</small></div></div>
     <div class="rwrap" aria-hidden="true"><div class="ruler" id="gR"><i class="sp"></i><div class="rtrack" id="gRT">${ticks()}</div><i class="sp"></i></div></div>
     <div class="opts"><div class="seg sm" id="gStep">${[.25, 1, 5].map(s => `<button type="button" data-s="${s}" class="${s === step ? "on" : ""}">${s === .25 ? ".25" : s}</button>`).join("")}</div>
       <div class="seg sm" id="gUnit">${["lb", "kg"].map(u => `<button type="button" data-u="${u}" class="${u === unit ? "on" : ""}">${u}</button>`).join("")}</div></div>
     <div class="steps">${[["reps", "Reps", reps], ["sets", "Sets", sets]].map(([k, lb, v]) => `<div class="step"><div class="lb">${lb}</div><div class="ctl"><button type="button" data-k="${k}" data-d="-1" aria-label="Fewer ${k}">−</button><span class="n">${v}</span><button type="button" data-k="${k}" data-d="1" aria-label="More ${k}">+</button></div></div>`).join("")}</div>
-    <button class="log" type="button" id="gLog">Log set</button>
+    <button class="log" type="button" id="gLog">Log set</button>` : ""}
     <div class="sub ${statusBad ? "bad" : ""}" id="gSt" style="text-align:center;margin-top:10px">${esc(status)}</div>
-    ${!demo && !gh.on ? `<button class="row card tap" type="button" data-connect="github" style="margin-top:12px"><span class="k"><b>Sync the gym log with the web</b></span><span class="chev">›</span></button>` : ""}
+    ${!demo && !gh.on ? `<button class="row card tap" type="button" data-connect="github" style="margin-top:12px"><span class="k"><b>Sync the gym log with the web</b></span><span class="chev">›</span></button>` : ""}`;
+    $g("gHist").innerHTML = `
     <div class="kick sec">Today ${todays.length ? `· ${todays.reduce((s, e) => s + (e.sets || 1), 0)} sets` : ""}</div>
     <div class="list sets">${todays.length ? todays.map(e => `<div class="row"><span class="ex">${esc(e.exercise)}</span><span class="num">${fmt(toDisp(e.weight))}<span class="u">${unit}</span> × ${e.reps} × ${e.sets || 1}</span><button type="button" class="x ${armed === e.id ? "arm" : ""}" data-x="${e.id}" aria-label="${armed === e.id ? "Tap again to delete" : "Delete"}">✕</button></div>`).join("") : `<div class="row"><span class="k">Nothing logged today.</span></div>`}</div>
     ${history()}`;
@@ -129,22 +147,25 @@ export function initLiteGym(root, { demo = false, toast = () => {}, onChange = (
 
   // ---- input: one listener for the whole pane ----
   root.addEventListener("click", e => {
-    const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.d && !t.dataset.k) { day = t.dataset.d; try { localStorage.setItem("gymlog.day", day); } catch {} ex = null; pickEx(); armed = null; draw(); }
+    const t = e.target.closest("button"); if (!t || t.closest("#tempoBox, #gBody")) return;   // the metronome and the body have their own
+    if (t.dataset.ex) { load(t.dataset.ex); mus = MUSCLE[ex]; open = true; armed = null; haptic("major"); body.look(mus, body.side); draw(); toTop(true); }
+    else if (t.dataset.back) { open = false; draw(); toTop(); }
+    else if (t.dataset.run) { runOn = true; open = false; armed = null; draw(); paintRun(); }
+    else if (t.dataset.d && !t.dataset.k) { runOn = false; day = t.dataset.d; try { localStorage.setItem("gymlog.day", day); } catch {} pickEx(); armed = null; draw(); }
     else if (t.dataset.s) { step = +t.dataset.s; try { localStorage.setItem("lite.step", step); } catch {} draw(); wearState(); }
     else if (t.dataset.u) { unit = t.dataset.u; try { localStorage.setItem("gymlog.unit", unit); } catch {} draw(); wearState(); }
     else if (t.dataset.k) { const d = +t.dataset.d; if (t.dataset.k === "reps") reps = Math.max(0, reps + d); else sets = Math.max(1, sets + d); t.parentNode.querySelector(".n").textContent = t.dataset.k === "reps" ? reps : sets; haptic("major"); }
-    else if (t.id === "gLog") { entries.push({ id: Date.now() + Math.floor(Math.random() * 1000), date: today(), day, exercise: ex, weight, reps, sets }); armed = null; haptic("confirm"); toast(`Logged ${ex.split(" (")[0]}`); changed(); }
+    else if (t.id === "gLog") { entries.push({ id: Date.now() + Math.floor(Math.random() * 1000), date: today(), day, exercise: ex, weight, reps, sets }); armed = null; open = false; body.home(); haptic("confirm"); toast(`Logged ${ex.split(" (")[0]}`); changed(); toTop(); }
     else if (t.dataset.x) { const id = +t.dataset.x; if (armed === id) { entries = entries.filter(x => x.id !== id); deleted.add(id); armed = null; changed(); } else { armed = id; draw(); setTimeout(() => { if (armed === id) { armed = null; draw(); } }, 3000); } }
   });
-  root.addEventListener("change", e => { if (e.target.id === "gEx") { ex = e.target.value; const l = lastOf(ex); if (l) { weight = l.weight; reps = l.reps || reps; sets = l.sets || sets; } draw(); } });
 
   // ---- start ----
   if (demo) entries = demoEntries();
   else { try { const m = JSON.parse(localStorage.getItem(KEY) || "null"); if (Array.isArray(m)) entries = m; else if (m) { entries = m.entries || []; (m.deleted || []).forEach(id => deleted.add(id)); } } catch {} entries = entries.filter(e => !deleted.has(e.id)); }
+  body = initBody3d($g("gBody"), { mine: MUSCLES, onTap: m => { if (m) { mus = m; haptic("major"); } if (m || open) { open = false; draw(); } }, onFail: () => draw() });
   pickEx(); onChange(entries); draw(); pull(); wearDrain(); wearState();
-  document.addEventListener("visibilitychange", () => { if (document.hidden) return; wearDrain(); if (ymd(new Date()) !== shownOn) { shownOn = ymd(new Date()); day = scheduled(); ex = null; pickEx(); draw(); } pull(); });   // a new day: back to that day's workout
-  return { get entries() { return entries; }, pull, shown: () => rulerTo() };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) return; wearDrain(); if (ymd(new Date()) !== shownOn) { shownOn = ymd(new Date()); day = scheduled(); runOn = runDay(); pickEx(); draw(); paintRun(); } pull(); });   // a new day: back to that day's workout
+  return { get entries() { return entries; }, pull, shown: () => rulerTo(), paintRun, body };
 }
 
 // demo only: five weeks of the split, with weights creeping up

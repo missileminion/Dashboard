@@ -338,22 +338,36 @@ export function heartRateRecovery(hr, elapsed) {
   return { end: mean(end), at60: mean(after), drop: mean(end) - mean(after) };
 }
 
-// ---------- today's call: push, steady or rest ----------
-// A personal rule, not clinical. Rest beats Steady beats Push. Returns null when there is too little to judge.
-export function trainingCall({ rd, signs, lastQuality, lastTst, ratio }) {
+// The latest night's HRV against the average ± 1 sd of the days before it: the same range as the HRV row in Vitals.
+// Returns { low, last } (last = it is last night's), or null without enough data.
+export function hrvNow(byDate, today, addDays) {
+  let d = null; for (let i = 0; i < 14 && !d; i++) { const x = addDays(today, -i); if (byDate[x]?.hrv != null) d = x; }
+  if (!d) return null;
+  const base = [...Array(31)].map((_, i) => byDate[addDays(d, -1 - i)]?.hrv ?? null), m = mean(base), s = sd(base);
+  return m == null || s == null ? null : { low: byDate[d].hrv < m - s, last: d === today };
+}
+
+// ---------- today's call: hard, steady or rest ----------
+// "Hard", not "Push": Push is also the name of a gym day.
+// A personal rule, not clinical. Rest beats Steady beats Hard. Returns null when there is too little to judge.
+// The HRV part follows the 3-night trend (readiness), so one low night does not change the call, but the reason says so.
+export function trainingCall({ rd, signs, lastQuality, lastTst, ratio, hrv = null }) {
   if (rd?.z == null && signs?.composite == null) return null;
   const rest = [], steady = [];
   if (signs?.composite != null && signs.composite >= ILLNESS.mild) rest.push("Body check is off");
-  if (rd?.z != null && rd.z < -1) rest.push("HRV well below usual");
+  if (rd?.z != null && rd.z < -1) rest.push("3-night HRV well below usual");
   if (lastTst != null && lastTst < 300) rest.push("Under 5 h of sleep");
   if (signs?.composite != null && signs.composite >= ILLNESS.low && signs.composite < ILLNESS.mild) steady.push("Body check slightly off");
-  if (rd?.z != null && rd.z < -0.5) steady.push("HRV below usual");
+  if (rd?.z != null && rd.z < -0.5 && rd.z >= -1) steady.push("3-night HRV below usual");
   if (ratio != null && ratio > 1.3) steady.push("Load high for your fitness");
   if (lastQuality != null && lastQuality < 60) steady.push("Poor sleep last night");
   if (lastTst != null && lastTst < TARGET.needMin) steady.push("Short of your sleep need");
   if (rest.length) return { call: "Rest", reasons: rest.concat(steady).slice(0, 2) };
   if (steady.length) return { call: "Steady", reasons: steady.slice(0, 2) };
-  return { call: "Push", reasons: ["HRV usual or better", "Load and sleep fine"] };
+  const ok = [];   // only what was measured is called fine
+  if (rd?.z != null) ok.push(hrv?.low ? `${hrv.last ? "HRV low last night" : "Latest HRV low"}, normal over 3 nights` : rd.z > 0.5 ? "HRV above usual" : "HRV in your usual range");
+  const load = ratio != null, sleep = lastTst != null; if (load || sleep) ok.push(load && sleep ? "Load and sleep fine" : load ? "Load fine" : "Sleep fine");
+  return { call: "Hard", reasons: ok.length ? ok : ["Body check is clear"] };
 }
 
 // ---------- weak link weights: not every area matters equally ----------

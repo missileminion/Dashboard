@@ -371,7 +371,7 @@ if (!DEMO) {
 function renderToday(signs, rd, lb, sq, lastNight) {
   const dsc = A.dailyScore(byDate, today, addDays, x => get(x, "azm"));
   const st = lastNight ? A.nightStats(lastNight) : null;
-  const t = A.trainingCall({ rd, signs, lastQuality: sq?.score ?? null, lastTst: st?.tst ?? null, ratio: lb?.ratio ?? null });
+  const t = A.trainingCall({ rd, signs, lastQuality: sq?.score ?? null, lastTst: st?.tst ?? null, ratio: lb?.ratio ?? null, hrv: A.hrvNow(byDate, today, addDays) });
   $("todayCall").innerHTML = !t ? `<div class="basis" style="padding:var(--s2) 0">Not enough data yet</div>` :
     `<div class="num ${red("trainingCall", t.call)}" style="font-size:34px;font-weight:600;letter-spacing:-.02em;margin:2px 0 6px">${t.call}</div>` + t.reasons.map(r => `<div class="basis">${r}</div>`).join("") + `<div class="basis">Planned today: ${A.plannedFor(today)}</div>` + (dsc ? `<div class="basis" style="margin-top:var(--s3)">Daily score <span class="num ${red("dailyScore", dsc.score)}" style="font-size:16px;font-weight:600">${Math.round(dsc.score)}</span></div>` : "");
 }
@@ -406,7 +406,7 @@ function reportSig(lastNight) {
 }
 function renderMorning({ signs, rd, lb, sq, lastNight, sf, sfPrev, bed }) {
   const st = lastNight ? A.nightStats(lastNight) : null;
-  const call = A.trainingCall({ rd, signs, lastQuality: sq?.score ?? null, lastTst: st?.tst ?? null, ratio: lb?.ratio ?? null });
+  const call = A.trainingCall({ rd, signs, lastQuality: sq?.score ?? null, lastTst: st?.tst ?? null, ratio: lb?.ratio ?? null, hrv: A.hrvNow(byDate, today, addDays) });
   const rep = buildReport({ byDate, days, today, addDays, signs, rd, lb, sq, lastNight, sf, sfPrev, bed, call, gymEntries: gymLogApi?.entries || [], runs: allRuns(), wx: window.wxBrief || null, now: new Date() });
   // when did it last change, and why: stored so it survives a reload
   const sig = reportSig(lastNight); let state = null;
