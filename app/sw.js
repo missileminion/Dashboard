@@ -3,9 +3,9 @@
 // When a check finds a newer file, the page is told (after things settle) so it can offer a reload; the new version then shows on that reload.
 // Google, GitHub and the weather service are never touched here, so no health data passes through the cache.
 const CACHE = "dashboard-v3";
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(saveAhead()); });
 self.addEventListener("activate", e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+  for (const k of await caches.keys()) if (k !== CACHE && !k.startsWith("places-")) await caches.delete(k);
   await self.clients.claim();
 })()));
 
@@ -27,9 +27,29 @@ async function refresh(req, key) {
   } catch (err) { return null; }
 }
 
+// Everything the games need is saved ahead, so they open with no signal even if they were never opened before. Nothing to list by hand: it starts at
+// the page and follows the names of our own scripts, styles, data lists and engine written in them. Only files that are missing are downloaded.
+const NAMES = /["'`](?:\.\/)?((?:js\/|vendor\/stockfish\/)?[\w.-]+\.(?:js|css|webmanifest)|data\/[\w.-]+\.json|data\/globe\/(?:borders\.json|world4\.jpg|tile\.jpg))["'`]/g, SKIP = /^(config|sw)\.js$|^data\/articles/;
+let ahead = null;
+const saveAhead = () => (ahead = ahead || (async () => {
+  const cache = await caches.open(CACHE), seen = new Set(), left = ["./"]; let missed = false;
+  const one = async f => {
+    if (seen.has(f)) return; seen.add(f);
+    try {
+      let r = await cache.match(f, { ignoreSearch: true }); if (!r) { r = await fetch(f, { cache: "no-cache" }); if (!r.ok) return; await cache.put(f, r.clone()); }
+      if (f.startsWith("vendor/")) { if (f.endsWith(".js")) left.push(f.replace(/\.js$/, ".wasm")); return; }   // the engine loads the .wasm of the same name
+      if (f !== "./" && !f.endsWith(".js")) return;
+      for (const [, n] of (await r.text()).matchAll(NAMES)) if (!SKIP.test(n)) left.push(f.startsWith("js/") && !n.includes("/") ? "js/" + n : n);
+    } catch { missed = true; }
+  };
+  while (left.length) await Promise.all(left.splice(0, 8).map(one));
+  if (missed) ahead = null;   // no signal part way: carry on at the next visit
+})().catch(() => { ahead = null; }));
+
 self.addEventListener("fetch", e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== "GET" || u.origin !== location.origin) return;
+  if (r.mode === "navigate") e.waitUntil(saveAhead());
   const key = r.mode === "navigate" ? new Request(u.origin + u.pathname) : r;   // ?tab=cal and friends share one cached page
   e.respondWith((async () => {
     const hit = await caches.match(key, { ignoreSearch: r.mode !== "navigate" ? false : true });

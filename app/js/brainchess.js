@@ -6,11 +6,15 @@ import { engine, LEVELS } from "./engine.js";
 import { dayNo } from "./daily.js";
 import { haptic } from "./haptic.js";
 
-// 象棋 needs its own engine; until its files are in vendor/pikafish the tile stays hidden (see handoff)
-export const XQ_READY = false;
+// 象棋 plays against our own engine (xqengine.js) in a worker; same questions as the chess one, one at a time.
+function xqEngine() {
+  let w = null, id = 0; const wait = new Map(), end = e => { for (const x of wait.values()) x.no(e); wait.clear(); w?.terminate(); w = null; };
+  const boot = () => { if (w) return; w = new Worker(new URL("./xqengine.js", import.meta.url), { type: "module" }); w.onmessage = e => { const x = wait.get(e.data.id); wait.delete(e.data.id); if (x) e.data.err ? x.no(new Error(e.data.err)) : x.ok(e.data.r); }; w.onerror = e => end(new Error(e.message || "the engine could not start")); };
+  return { async boot() { boot(); }, move: (from, moves, lv) => { boot(); return new Promise((ok, no) => { wait.set(++id, { ok: r => ok(r?.m), no }); w.postMessage({ id, fen: null, moves: [...moves], lv }); }); }, stop() {}, close() { end(new Error("closed")); } };
+}
 const GAMES = {
   chess: { R: CH, draw: chessBoard, king: s => s.b.indexOf(s.w ? "K" : "k"), sides: ["White", "Black"], make: () => engine("vendor/stockfish/stockfish-19-lite-single.js", { init: ["setoption name Hash value 16"] }) },
-  xq: { R: XQ, draw: xqBoard, king: s => s.b.indexOf(s.w ? "K" : "k"), sides: ["Light", "Dark"], make: () => engine("vendor/pikafish/worker.js") },
+  xq: { R: XQ, draw: xqBoard, king: s => s.b.indexOf(s.w ? "K" : "k"), sides: ["Light", "Dark"], make: xqEngine },
 };
 const engines = {}, eng = g => (engines[g] = engines[g] || GAMES[g].make());
 const jget = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, jset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -105,8 +109,14 @@ export function initBoards(paint, { store, today }) {
     return `<div class="kick sp"><span>You are ${sides[G.me ? 0 : 1]}</span><span class="lvl"><button type="button" data-g="-1" aria-label="Easier" ${G.lv ? "" : "disabled"}>−</button>Level ${G.lv + 1}<button type="button" data-g="1" aria-label="Harder" ${G.lv < LEVELS.length - 1 ? "" : "disabled"}>+</button></span></div>${draw({ b: s.b, me: G.me, sel: G.sel, to, last: G.last, check: R.check(s) ? king(s) : -1 })}
       ${G.pick ? promo(G.pick) : `<p class="fb one" aria-live="polite">${say}</p>`}<div class="three">${G.err ? `<button type="button" class="btn" data-g="retry">Try again</button>` : `<button type="button" class="btn" data-g="undo" ${G.m.length > (G.me ? 0 : 1) ? "" : "disabled"}>Undo</button>`}<button type="button" class="btn" data-g="side">Switch sides</button><button type="button" class="btn${o ? " go" : ""}" data-g="new">New game</button></div>`;
   }
+  // small still pictures of where things stand, for the desktop page
+  const still = h => h.replace(/<(\/?)button/g, "<$1span").replace(/ (?:data-q|type|role|aria-label)="[^"]*"/g, "");
+  async function pictures() {
+    const L = await puzzles(), wd = (new Date(today() + "T12:00:00").getDay() + 6) % 7, set = L[wd], [, fen, line] = set[Math.floor(dayNo(today()) / 7) * 7 % set.length], l = mv(line.split(" ")[0]), s = CH.make(CH.fromFen(fen), l), o = jget("brain.xq") || {}; let x = XQ.first();
+    for (const u of o.m || []) { const m = XQ.moves(x).find(y => XQ.uci(y) === u); if (!m) break; x = XQ.make(x, m); } return { chess: still(chessBoard({ b: s.b, me: s.w })), xq: still(xqBoard({ b: x.b, me: o.me !== false })) };
+  }
   return {
-    solvedToday, get tab() { return tab; },
+    pictures, solvedToday, get tab() { return tab; },
     async open(k) { shown = k === "xq" ? "xq" : tab; if (shown === "puzzle") { if (!Z || Z.d !== today()) await load(0); } else if (!G || G.g !== (k === "xq" ? "xq" : "chess")) openGame(k === "xq" ? "xq" : "chess"); },
     leave() { shown = null; }, html: () => (shown === "xq" ? gameHTML() : `<div class="seg s2">${[["puzzle", "Puzzle"], ["game", "Play"]].map(([v, n]) => `<button type="button" data-ct="${v}" class="${tab === v ? "on" : ""}">${n}</button>`).join("")}</div>${tab === "puzzle" ? puzzleHTML() : gameHTML()}`),
     async act(d) { if (d.ct) { tab = d.ct; await this.open("chess"); paint(); } else if (d.q !== undefined) (shown === "puzzle" ? tapPuzzle : tapGame)(+d.q); else if (d.z) puzzleAct(d.z); else if (d.g) gameAct(d.g); else if (d.pr) { const Q = shown === "puzzle" ? Z : G, x = Q.pick.find(y => y.p === d.pr); Q.pick = null; shown === "puzzle" ? play1(x) : mine(x); } },

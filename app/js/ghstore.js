@@ -47,4 +47,4 @@ export const ghMessage = e => e.status === 401 ? "GitHub rejected the token. Mak
   : e.status === 403 ? "The token can't write to that repo (it needs Contents: read and write)."
   : e.status === 404 ? "Repo not found, or the token can't see it. Check the name and the token's repository access."
   : e.status === 0 ? "Can't reach GitHub right now. Check your connection, or an ad blocker or privacy extension blocking api.github.com."
-  : e.status >= 500 ? "GitHub had a server error. Trying again shortly." : "GitHub error " + e.status;
+  : e.status >= 500 ? "GitHub had a server error. Trying again shortly." : e.status ? "GitHub error " + e.status : "Not GitHub: this page failed (" + (e.message || e) + ").";
