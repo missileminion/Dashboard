@@ -435,3 +435,5 @@ details.adv{margin:22px 0 0;border-top:1px solid var(--line2);padding-top:12px} 
 .dk-e{height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:10px;font:500 11px var(--mono);color:var(--tx2)} .dk-f{color:var(--tx3);font:12px var(--mono)}
 .dk-in{width:100%;height:46px;border-radius:14px;border:1px solid var(--line2);background:var(--panel);padding:0 14px;font-size:16px;outline:none;margin-bottom:4px} .dk-in::placeholder{color:var(--tx3)}
 .dk-sheet .wt{margin:16px 0 14px} .dk-sheet .wt .big .dm{height:34px}
+/* Pong on the phone: true black, so the OLED screen switches those pixels off (behind the status and gesture bars too) */
+.br.fs:has(.ar-pong){background:#000;--bg:#000}

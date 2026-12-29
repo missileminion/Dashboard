@@ -3,6 +3,7 @@
 import { haptic } from "./haptic.js";
 import { esc } from "./util.js";
 import { lander } from "./lander.js";
+import { radioVoice } from "./landercrew.js";
 const jget = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, jset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
@@ -43,19 +44,19 @@ function pong(S) {
 }
 
 // ---------- the stage ----------
-const GAMES = { pong, lander: S => lander(S, { sound: rumble, blip, haptic, get: jget, set: jset }) };
+const GAMES = { pong, lander: S => lander(S, { sound: rumble, blip, haptic, get: jget, set: jset, voice: radioVoice(ac, jget, jset) }) };
 export function openArcade(root, name) {
   root.innerHTML = `<div class="ar ar-${name}"><div class="ar-top"></div><div class="ar-c"><canvas aria-label="${{ pong: "Pong", lander: "Lunar Lander" }[name]}"></canvas><div class="ar-say" aria-live="polite"></div></div><div class="ar-pads"></div></div>`;
   const el = root.firstElementChild, cv = el.querySelector("canvas"), c = cv.getContext("2d"), box = el.querySelector(".ar-c"), sayEl = el.querySelector(".ar-say"), top = el.querySelector(".ar-top"); let raf = 0, prev = 0, gone = false, idle = true, sig = "", hold = true;   // hold: Pong and the lander wait for the first touch or key
   const css = getComputedStyle(root), v = (n, d) => css.getPropertyValue(n).trim() || d, S = { w: 0, h: 0, ink: v("--tx", "#eef0f5"), tx2: v("--tx2", "#a3abb9"), mid: v("--tx2", "#a3abb9"), dim2: v("--tx3", "#6b7484"), dim: v("--line2", v("--line", "#2a2d36")), acc: v("--b-ac", "#8fa2dc"), bad: v("--bad", v("--worse", "#ff3b3b")), pan: v("--b-card", "transparent"), bg: v("--ar-bg", "#05060a"), mono: v("--mono", "monospace"), sans: v("--sans", "sans-serif"), fine: matchMedia("(pointer:fine)").matches,
-    say(t, btn = "", sub = "") { sayEl.innerHTML = t || btn ? `${t ? `<b>${esc(t)}</b>` : ""}${sub ? `<p>${esc(sub)}</p>` : ""}${btn ? `<button type="button" class="btn go" data-ar="go">${esc(btn)}</button>` : ""}` : ""; idle = !!btn; bars(); } };
+    say(t, btn = "", sub = "", btn2 = "") { sayEl.innerHTML = t || btn ? `${t ? `<b>${esc(t)}</b>` : ""}${sub ? `<p>${esc(sub)}</p>` : ""}${btn ? `<div class="ar-go"><button type="button" class="btn go" data-ar="go">${esc(btn)}</button>${btn2 ? `<button type="button" class="btn go2" data-ar="alt">${esc(btn2)}</button>` : ""}</div>` : ""}` : ""; idle = !!btn; bars(); } };
   const size = () => { const w = box.clientWidth, h = box.clientHeight, d = Math.min(2.5, devicePixelRatio || 1); if (!w || !h) return false; if (S.w !== w || S.h !== h || cv.width !== Math.round(w * d)) { S.w = w; S.h = h; cv.width = Math.round(w * d); cv.height = Math.round(h * d); } c.setTransform(d, 0, 0, d, 0, 0); return true; };
-  function bars() { if (!G) return; const h = `<span>${G.info()}</span>`; if (h !== sig) { sig = h; top.innerHTML = h; } }
-  let G = null; const loop = t => { raf = 0; if (gone) return; const dt = Math.min(.05, (t - prev) / 1000 || 0); prev = t; if (size()) { const n = Math.max(1, Math.ceil(dt / .008)); if (!hold) for (let i = 0; i < n; i++) G.step(dt / n); c.clearRect(0, 0, S.w, S.h); G.draw(c); bars(); } if (!document.hidden) raf = requestAnimationFrame(loop); };
+  function bars() { if (!G) return; const h = `<span>${G.info()}</span>${(G.bar?.() || []).map(([k, t, on, can]) => `<button type="button" data-ar="${k}" aria-pressed="${on}"${can ? "" : " disabled"}>${esc(t)}</button>`).join("")}`; if (h !== sig) { sig = h; top.innerHTML = h; } }
+  let G = null; const loop = t => { raf = 0; if (gone) return; const dt = Math.min(name === "lander" ? .12 : .05, (t - prev) / 1000 || 0); prev = t; if (size()) { const n = Math.max(1, Math.ceil(dt / .008)); if (!hold) for (let i = 0; i < n; i++) G.step(dt / n); c.clearRect(0, 0, S.w, S.h); G.draw(c); bars(); } if (!document.hidden) raf = requestAnimationFrame(loop); };
   size(); G = GAMES[name](S); G.start(); if (G.pads && !S.fine) el.querySelector(".ar-pads").innerHTML = G.pads.map(([k, t, a]) => `<button type="button" data-pad="${k}" aria-label="${a}">${t}</button>`).join("");
-  const go = () => { if (idle) { G.start(); } }, xy = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const go = () => { if (idle) { hold = false; G.go ? G.go() : G.start(); } }, xy = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   cv.onpointerdown = e => { e.preventDefault(); hold = false; G.point?.(...xy(e), "down", e.timeStamp); }; cv.onpointermove = e => { if (name === "pong") hold = false; G.point?.(...xy(e), "move", e.timeStamp); };
-  el.addEventListener("click", e => { if (!e.target.closest("[data-ar]")) return; e.stopPropagation(); go(); });
+  el.addEventListener("click", e => { const b = e.target.closest("[data-ar]"); if (!b) return; e.stopPropagation(); const k = b.dataset.ar; if (k === "go") go(); else if (k === "alt") G.alt(); else { G.tap(k); bars(); b.blur(); } });
   const pads = el.querySelector(".ar-pads"), press = (e, on) => { const b = e.target.closest?.("[data-pad]"); if (!b) return; e.preventDefault(); if (on) { hold = false; b.setPointerCapture?.(e.pointerId); } b.classList.toggle("on", on); G.key(b.dataset.pad, on); }; pads.addEventListener("pointerdown", e => press(e, true)); for (const x of ["pointerup", "pointercancel", "lostpointercapture"]) pads.addEventListener(x, e => press(e, false)); pads.addEventListener("contextmenu", e => e.preventDefault());
   const vis = () => { if (document.hidden) { G.stop?.(); if (raf) cancelAnimationFrame(raf); raf = 0; AC?.suspend(); } else if (!raf && !gone) { prev = performance.now(); raf = requestAnimationFrame(loop); } }; document.addEventListener("visibilitychange", vis); prev = performance.now(); raf = requestAnimationFrame(loop); fast(true);
   return { G, S, release() { for (const k of new Set(Object.values(G.keys))) G.key(k, false, performance.now()); }, key(e, down) { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (down && idle && (k === "Enter" || k === " ")) { go(); return true; } if (!(k in G.keys)) return false; hold = false; if (down && e.repeat) return true; G.key(G.keys[k], down, e.timeStamp); return true; }, close() { gone = true; fast(false); if (raf) cancelAnimationFrame(raf); G.stop?.(); document.removeEventListener("visibilitychange", vis); AC?.suspend(); } };
