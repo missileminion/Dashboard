@@ -12,6 +12,8 @@ const fast = on => { const C = window.Capacitor; if (!C?.isNativePlatform?.()) r
 let AC = null; const ac = () => { AC = AC || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" }); if (AC.state !== "running") AC.resume(); return AC; };
 const blip = (f, ms = 45, g = .07, type = "square") => { try { const a = ac(), o = a.createOscillator(), v = a.createGain(), t = a.currentTime; o.type = type; o.frequency.value = f; v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(.0001, t + ms / 1000); o.connect(v).connect(a.destination); o.start(t); o.stop(t + ms / 1000); } catch {} };
 
+// Master alarm: 750 and 2,000 Hz in turn, the Command Module's tone as Apollo simulators give it. No source found gives the Lunar Module's own pitch. A real one runs until a crewman presses the light; ours stops by itself
+let horn = null; const alarm = (on = true) => { try { if (!on) { horn?.stop(); horn = null; return; } if (horn) return; const a = ac(), o = a.createOscillator(), v = a.createGain(), t = a.currentTime + .02; for (let i = 0; i < 8; i++) o.frequency.setValueAtTime(i % 2 ? 2000 : 750, t + i * .4); v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(.07, t + .01); v.gain.setValueAtTime(.07, t + 3.18); v.gain.linearRampToValueAtTime(0, t + 3.2); o.connect(v).connect(a.destination); o.onended = () => { if (horn === o) horn = null; }; o.start(t); o.stop(t + 3.21); horn = o; } catch { horn = null; } };
 let hum = null; const rumble = on => { try { if (on && !hum) { const a = ac(), b = a.createBuffer(1, a.sampleRate, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = a.createBufferSource(), f = a.createBiquadFilter(), v = a.createGain(); s.buffer = b; s.loop = true; f.type = "lowpass"; f.frequency.value = 170; v.gain.value = .13; s.connect(f).connect(v).connect(a.destination); s.start(); hum = s; } else if (!on && hum) { hum.stop(); hum = null; } } catch { hum = null; } };   // the engine
 
 // ---------- pong ----------
@@ -44,7 +46,7 @@ function pong(S) {
 }
 
 // ---------- the stage ----------
-const GAMES = { pong, lander: S => lander(S, { sound: rumble, blip, haptic, get: jget, set: jset, voice: radioVoice(ac, jget, jset) }) };
+const GAMES = { pong, lander: S => lander(S, { sound: rumble, blip, alarm, haptic, get: jget, set: jset, voice: radioVoice(ac, jget, jset) }) };
 export function openArcade(root, name) {
   root.innerHTML = `<div class="ar ar-${name}"><div class="ar-top"></div><div class="ar-c"><canvas aria-label="${{ pong: "Pong", lander: "Lunar Lander" }[name]}"></canvas><div class="ar-say" aria-live="polite"></div></div><div class="ar-pads"></div></div>`;
   const el = root.firstElementChild, cv = el.querySelector("canvas"), c = cv.getContext("2d"), box = el.querySelector(".ar-c"), sayEl = el.querySelector(".ar-say"), top = el.querySelector(".ar-top"); let raf = 0, prev = 0, gone = false, idle = true, sig = "", hold = true;   // hold: Pong and the lander wait for the first touch or key

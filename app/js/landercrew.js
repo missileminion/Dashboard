@@ -35,6 +35,7 @@ F60: `Sixty seconds.`, F30: `Thirty seconds.`, F15: `Fifteen seconds.`,
 fuel: `Fuel's at {p} percent.|Eagle, {p} percent fuel.|You have {p} percent left.`,
 empty: `Eagle, we show you out of fuel.|That's the tank empty.|No fuel left, Eagle.`,
 cannot: `You won't make the spot from there. Land where you can.|Eagle, that's more than the engine can do. Full throttle.|The plan needs more engine than you have. Get it down safely.`,
+prog: `We're go on that alarm.|Program alarm. You're go, Eagle.|Eagle, that's just the computer catching up. You're go.|We've got the alarm. Keep going, Eagle.`,
 spin: `Eagle, you're turning. Stop it.|We see you rolling over.|Stop that turn, Eagle.`,
 sharp: `We copy you down, Eagle. Right on the spot.|{m} from the mark. Unbelievable.|Roger, Eagle. You could've hit a dinner table.|We copy. {m} off. The whole room's on its feet.|Eagle, that's as close as anyone can fly it.|Copy. {m}. Best landing we've ever seen.`,
 near: `We copy you down, Eagle. {m} from the spot.|Roger. {m} off. Good landing.|Copy, Eagle. Down safe, {m} from the mark.|Nice work. {m} away.|We'll take it. {m} from the spot.|Good landing, Eagle. {m} out.`,
@@ -73,6 +74,7 @@ export function crew({ voice, get, set, onSay }) {
   function look(dt) {
     facts(); if (g.contact || g.touch) return; if (g.fuel <= 0) { once("empty", 2); return; }
     if (!g.leg) { if (F.s < -1.5) { say("late", 1, 6); return; } if (F.s < 10.5 && F.s > 7) once("ten", 1); else if (F.s > 60 && T > 8) say("coast", 0, 9); return; }
+    if (g.code && seen.code !== g.code) { seen.code = g.code; say("prog", 2); }
     if (!seen.lit) { seen.lit = 1; if (g.x < g.lit - 9000) say("early", 1); else if (F.dt > 8) say("lit", 1); badAt = T + 3; return; }
     if (F.hot < 60 && F.hot > 57) once("F60", 1); if (F.hot < 30 && F.hot > 27) once("F30", 1); if (F.hot < 15 && F.hot > 12.5) once("F15", 1); if (F.w > 14 && Math.abs(F.da) > 12 && say("spin", 1, 6)) return;
     if (g.leg === 2 && !seen.gate) { seen.gate = 1; say("gate", 1); badAt = T + 4; return; } if (g.leg === 3 && !seen.hand) { seen.hand = 1; say("hand", 1); badAt = T + 2; return; } if (SO.cannot(F)) { seen.no = (seen.no || 0) + dt; if (seen.no > 3 && say("cannot", 1, 20)) return; } else seen.no = 0;
@@ -88,8 +90,8 @@ export function crew({ voice, get, set, onSay }) {
 // Houston's voice on the radio: a tone of 2,525 Hz, a man's voice through a narrow band with static under it, then 2,475 Hz. A quarter of a second each, as on Apollo.
 // The voice is a set of clips (data/voice/, made by previews/voice/clips.py, not in the public repo). Where they are missing, the browser's own male voice speaks.
 export function radioVoice(ac, get, set) {
-  const Y = globalThis.speechSynthesis, MEN = /^(Evan|Nathan|Tom|Alex|Aaron|Daniel|Reed|Rocko|Eddy|Oliver|Lee|Arthur|Gordon|Rishi)\b|(David|Mark|Guy|Ryan|Christopher|Eric|Roger|Steffan|Brian|Andrew|George|Male)\b/i, RANK = ["Evan", "Nathan", "Tom", "Alex", "Aaron", "Daniel", "Reed", "Rocko"];
-  const men = () => { if (!Y) return []; const rank = x => { const i = RANK.findIndex(n => x.name.startsWith(n)); return (i < 0 ? 20 : i) + (/en[-_]US/i.test(x.lang) ? 0 : .5) - (/enhanced|premium|natural/i.test(x.name) ? 10 : 0); }; return Y.getVoices().filter(v => /^en/i.test(v.lang) && MEN.test(v.name) && !/female/i.test(v.name)).sort((a, b) => rank(a) - rank(b)); };
+  const Y = globalThis.speechSynthesis, MEN = /^(Evan|Nathan|Tom|Alex|Aaron|Daniel|Reed|Rocko|Eddy|Oliver|Lee|Arthur|Gordon|Rishi)\b|(David|Mark|Guy|Ryan|Christopher|Eric|Roger|Steffan|Brian|Andrew|George|Male)\b/i, RANK = ["Evan", "Nathan", "Tom", "Alex", "Aaron", "Reed", "Rocko"];
+  const men = () => { if (!Y) return []; const rank = x => { const i = RANK.findIndex(n => x.name.startsWith(n)); return (i < 0 ? 20 : i) - (/enhanced|premium|natural/i.test(x.name) ? 10 : 0); }; return Y.getVoices().filter(v => /^en[-_]US/i.test(v.lang) && MEN.test(v.name) && !/female/i.test(v.name)).sort((a, b) => rank(a) - rank(b)); };   // Houston is American: never a British voice
   let idx = null, bin = null, turn = 0, live = [], wire = null, nz = null; const made = {};
   const load = async () => { try { const [a, b] = await Promise.all(["data/voice/houston.json", "data/voice/houston.bin"].map(u => fetch(u))); if (!a.ok || !b.ok) return; const i = await a.json(); bin = await b.arrayBuffer(); idx = i; } catch {} };
   const clip = k => made[k] = made[k] || ac().decodeAudioData(bin.slice(idx[k][0], idx[k][0] + idx[k][1]));
